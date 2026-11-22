@@ -173,7 +173,6 @@ export default function AnalyticsPage() {
     <div className="analytics-page">
       <div className="analytics-page-header">
         <div>
-          <p className="analytics-eyebrow">ANALYTICS & INTELLIGENCE · DEMO DATA</p>
           <h1>Analytics Overview</h1>
           <p className="analytics-subtext">Warehouse performance, cost projections and operational decision support.</p>
         </div>
@@ -203,7 +202,7 @@ export default function AnalyticsPage() {
       <div className="analytics-two-column">
         <section className="analytics-card analytics-table-card">
           <div className="analytics-card-heading">
-            <div><h2>KPI Outlook — Next Quarter</h2><p className="analytics-subtext">Simple assumptions for the coming 3 months, not ML predictions.</p></div>
+            <div><h2>KPI Outlook - Next Quarter</h2><p className="analytics-subtext">Simple assumptions for the coming 3 months, not ML predictions.</p></div>
           </div>
           <div className="analytics-table-wrap">
             <table className="analytics-table">
@@ -224,7 +223,7 @@ export default function AnalyticsPage() {
         </section>
         <section className="analytics-card analytics-table-card">
           <div className="analytics-card-heading">
-            <div><h2>Inventory Cost Outlook — Next Quarter</h2><p className="analytics-subtext">Holding + ordering + estimated stockout costs · LKR</p></div>
+            <div><h2>Inventory Cost Outlook - Next Quarter</h2><p className="analytics-subtext">Holding + ordering + estimated stockout costs · LKR</p></div>
           </div>
           <div className="analytics-table-wrap">
             <table className="analytics-table">
@@ -250,20 +249,22 @@ export default function AnalyticsPage() {
             <span className="analytics-insight-kicker">INVENTORY RISK</span>
             <h3>{riskCount} products at or below reorder threshold</h3>
             <p>Review current stock positions and replenishment priorities.</p>
-            <br></br>
+           
             <button onClick={() => navigate('/inventory')}>Review inventory</button>
           </div>
+
           <div className="analytics-insight">
             <span className="analytics-insight-kicker">COST PLANNING</span>
             <h3>{money(nextQuarterCost)} estimated quarterly inventory cost</h3>
             <p>Review the assumptions behind holding, ordering and possible stockout costs.</p>
             <button onClick={() => navigate('/what-if')}>Open What-If Simulator</button>
           </div>
+
           <div className="analytics-insight">
             <span className="analytics-insight-kicker">FORECASTING</span>
             <h3>{percent(view.forecastAccuracy)} historical accuracy</h3>
             <p>Inspect forecast quality before using demand projections for planning.</p>
-            <br></br>
+           
             <button onClick={() => navigate('/forecasting')}>Open forecasting</button>
           </div>
         </div>
