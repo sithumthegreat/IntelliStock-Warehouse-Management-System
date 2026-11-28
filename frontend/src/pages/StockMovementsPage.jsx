@@ -1,107 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-
-const PRODUCTS = [
-  { sku: 'SKU-1001', name: 'Premium Arabica Coffee', category: 'Beverages', stock: 1280 },
-  { sku: 'SKU-1002', name: 'Organic Green Tea', category: 'Beverages', stock: 185 },
-  { sku: 'SKU-1003', name: 'Wholegrain Crackers', category: 'Snacks', stock: 740 },
-  { sku: 'SKU-1004', name: 'Almond Milk 1L', category: 'Dairy alternatives', stock: 92 },
-  { sku: 'SKU-1005', name: 'Dark Chocolate 70%', category: 'Confectionery', stock: 360 },
-]
-
-const INITIAL_MOVEMENTS = [
-  {
-    id: 'TRX-9082',
-    timestamp: '19 Oct 2026, 11:45 AM',
-    dateKey: 'TODAY',
-    sku: 'SKU-1001',
-    productName: 'Premium Arabica Coffee',
-    type: 'GOODS_RECEIVED',
-    badgeText: '+ IN (GOODS RECEIVED)',
-    direction: 'IN',
-    quantity: 400,
-    reference: 'PO-8821',
-    performedBy: 'S.N. Kandage',
-    reasonCode: 'Supplier Delivery Receipt',
-    notes: 'Supplier shipment verified and received via Goods Received module.',
-  },
-  {
-    id: 'TRX-9081',
-    timestamp: '19 Oct 2026, 10:15 AM',
-    dateKey: 'TODAY',
-    sku: 'SKU-1002',
-    productName: 'Organic Green Tea',
-    type: 'OUTLET_REQUEST',
-    badgeText: '- OUT (OUTLET REQUEST)',
-    direction: 'OUT',
-    quantity: 50,
-    reference: 'REQ-0285',
-    performedBy: 'Auto-System',
-    reasonCode: 'Approved Outlet Request',
-    notes: 'Automatically dispatched upon Warehouse Manager approval for Colombo 03 Outlet.',
-  },
-  {
-    id: 'TRX-9080',
-    timestamp: '19 Oct 2026, 09:30 AM',
-    dateKey: 'TODAY',
-    sku: 'SKU-1004',
-    productName: 'Almond Milk 1L',
-    type: 'DAMAGED',
-    badgeText: '- OUT (DAMAGED)',
-    direction: 'OUT',
-    quantity: 5,
-    reference: 'DISP-1042',
-    performedBy: 'Warehouse Staff',
-    reasonCode: 'Damaged in Transit / Expiry',
-    notes: 'Seal broken during unloading at Bay 2. Approved for disposal.',
-  },
-  {
-    id: 'TRX-9079',
-    timestamp: '18 Oct 2026, 04:20 PM',
-    dateKey: 'LAST_7_DAYS',
-    sku: 'SKU-1005',
-    productName: 'Dark Chocolate 70%',
-    type: 'RETURN',
-    badgeText: '+ IN (RETURN)',
-    direction: 'IN',
-    quantity: 10,
-    reference: 'RET-0012',
-    performedBy: 'Warehouse Staff',
-    reasonCode: 'Customer / Outlet Return',
-    notes: 'Unopened excess stock returned from retail outlet.',
-  },
-  {
-    id: 'TRX-9078',
-    timestamp: '18 Oct 2026, 01:15 PM',
-    dateKey: 'LAST_7_DAYS',
-    sku: 'SKU-1003',
-    productName: 'Wholegrain Crackers',
-    type: 'WAREHOUSE_TRANSFER',
-    badgeText: '- OUT (TRANSFER)',
-    direction: 'OUT',
-    quantity: 45,
-    reference: 'TRF-0309',
-    performedBy: 'Warehouse Staff',
-    reasonCode: 'Warehouse Transfer',
-    notes: 'Internal stock transfer to Cold Storage Annex B.',
-  },
-  {
-    id: 'TRX-9077',
-    timestamp: '17 Oct 2026, 09:00 AM',
-    dateKey: 'LAST_7_DAYS',
-    sku: 'SKU-1004',
-    productName: 'Almond Milk 1L',
-    type: 'PRODUCT_ADDED',
-    badgeText: '+ IN (PRODUCT ADDED)',
-    direction: 'IN',
-    quantity: 100,
-    reference: 'INIT-1004',
-    performedBy: 'S.N. Kandage',
-    reasonCode: 'Initial Catalog Registration',
-    notes: 'Initial opening stock registered when product was added in Inventory Optimization.',
-  },
-]
+import {
+  createManualStockMovement,
+  fetchInventoryProducts,
+  fetchStockMovements,
+} from '../api/StockMovementApi'
 
 const DISPATCH_TYPES = [
   {
@@ -163,36 +67,88 @@ export default function StockMovementsPage() {
   // View toggle: 'history' | 'dispatch' | 'recorded'
   const [activeView, setActiveView] = useState('history')
 
-  const [movements, setMovements] = useState(INITIAL_MOVEMENTS)
-  const [products, setProducts] = useState(PRODUCTS)
+  // Live API data states
+  const [movements, setMovements] = useState([])
+  const [products, setProducts] = useState([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+
+  // Table filter & modal states
   const [searchQuery, setSearchQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState('ALL')
   const [dateFilter, setDateFilter] = useState('ALL')
   const [selectedRow, setSelectedRow] = useState(null)
 
-  // Stores details of the newly created movement for the confirmation screen
+  // Confirmation view summary state
   const [recordedSummary, setRecordedSummary] = useState(null)
-  const [manualCount, setManualCount] = useState(0)
 
-  // Form state for in-page Record Stock Dispatch / Adjustment view
+  // Manual dispatch form state
   const [formData, setFormData] = useState({
     type: 'DAMAGED',
-    sku: 'SKU-1004',
+    inventoryId: '',
     quantity: '',
     reference: '',
     reasonCode: 'Damaged in Transit / Expiry',
     notes: '',
   })
   const [formError, setFormError] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
+
+  // Load live inventory products & movement history from Spring Boot on mount
+  useEffect(() => {
+    let isMounted = true
+
+    async function loadInitialData() {
+      setIsLoading(true)
+      setLoadError('')
+      try {
+        const [productList, movementList] = await Promise.all([
+          fetchInventoryProducts(),
+          fetchStockMovements(),
+        ])
+
+        if (!isMounted) return
+        setProducts(productList)
+        setMovements(movementList)
+
+        if (productList.length > 0) {
+          setFormData((prev) => ({
+            ...prev,
+            inventoryId: prev.inventoryId || productList[0].inventoryId,
+          }))
+        }
+      } catch (err) {
+        if (!isMounted) return
+        setLoadError(
+          err.message || 'Unable to connect to the backend server. Ensure Spring Boot is running on port 8080.'
+        )
+      } finally {
+        if (isMounted) setIsLoading(false)
+      }
+    }
+
+    loadInitialData()
+    return () => {
+      isMounted = false
+    }
+  }, [])
 
   const filteredMovements = useMemo(() => {
+    const now = new Date()
+    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000
+
     return movements.filter((item) => {
       const matchesType = typeFilter === 'ALL' || item.type === typeFilter
-      const matchesDate =
-        dateFilter === 'ALL' ||
-        (dateFilter === 'TODAY' && item.dateKey === 'TODAY') ||
-        (dateFilter === 'LAST_7_DAYS' &&
-          (item.dateKey === 'TODAY' || item.dateKey === 'LAST_7_DAYS'))
+
+      let matchesDate = true
+      if (dateFilter !== 'ALL' && item.transactionDate) {
+        const txDate = new Date(item.transactionDate)
+        if (dateFilter === 'TODAY') {
+          matchesDate = txDate.toDateString() === now.toDateString()
+        } else if (dateFilter === 'LAST_7_DAYS') {
+          matchesDate = now.getTime() - txDate.getTime() <= sevenDaysMs
+        }
+      }
 
       const q = searchQuery.toLowerCase().trim()
       const matchesSearch =
@@ -207,7 +163,7 @@ export default function StockMovementsPage() {
     })
   }, [movements, searchQuery, typeFilter, dateFilter])
 
-  const selectedProduct = products.find((p) => p.sku === formData.sku)
+  const selectedProduct = products.find((p) => p.inventoryId === formData.inventoryId)
 
   function getBadgeClasses(type, direction) {
     if (type === 'AUDIT_CORRECTION') {
@@ -286,13 +242,16 @@ export default function StockMovementsPage() {
     document.body.removeChild(link)
   }
 
-  function handleSubmitDispatch(e) {
+  async function handleSubmitDispatch(e) {
     e.preventDefault()
     setFormError('')
 
     const rawQty = Number(formData.quantity)
     const option = DISPATCH_TYPES.find((o) => o.value === formData.type)
-    if (!selectedProduct || !option) return
+    if (!selectedProduct || !option) {
+      setFormError('Please select a valid product.')
+      return
+    }
 
     if (!rawQty || Number.isNaN(rawQty)) {
       setFormError('Please enter a valid non-zero quantity.')
@@ -304,86 +263,54 @@ export default function StockMovementsPage() {
       return
     }
 
-    // Determine effective direction and absolute quantity
-    let effectiveDirection = option.direction
+    const effectiveDirection =
+      option.direction === 'ADJ' ? (rawQty > 0 ? 'IN' : 'OUT') : option.direction
     const absQty = Math.abs(rawQty)
-    let badgeText = option.badgeText
 
-    if (option.direction === 'ADJ') {
-      effectiveDirection = rawQty > 0 ? 'IN' : 'OUT'
-      badgeText = rawQty > 0 ? '+ IN (AUDIT ADJ)' : '- OUT (AUDIT ADJ)'
-    }
-
-    if (effectiveDirection === 'OUT' && absQty > selectedProduct.stock) {
+    if (effectiveDirection === 'OUT' && absQty > selectedProduct.availableStock) {
       setFormError(
-        `Insufficient stock. Only ${selectedProduct.stock} units currently on hand for ${selectedProduct.name}.`
+        `Insufficient available stock. Only ${selectedProduct.availableStock} unreserved units are on hand for ${selectedProduct.name}.`
       )
       return
     }
 
-    // 1. Update live inventory stock balance
-    setProducts((prev) =>
-      prev.map((p) =>
-        p.sku === selectedProduct.sku
-          ? {
-              ...p,
-              stock: effectiveDirection === 'IN' ? p.stock + absQty : p.stock - absQty,
-            }
-          : p
-      )
-    )
+    setIsSubmitting(true)
+    try {
+      const createdMovement = await createManualStockMovement({
+        inventoryId: selectedProduct.inventoryId,
+        type: formData.type,
+        quantity: rawQty,
+        reference: formData.reference.trim(),
+        reasonCode: formData.reasonCode,
+        notes: formData.notes.trim(),
+        performedByUserId: currentUser?.userId || null,
+      })
 
-    // 2. Generate Movement ID (e.g., MOV-0269) & prepend to Movement History
-    const movementId = `MOV-${String(269 + manualCount).padStart(4, '0')}`
-    setManualCount((prev) => prev + 1)
+      // Prepend newly persisted DB record to Movement History
+      setMovements((prev) => [createdMovement, ...prev])
 
-    const now = new Date()
-    const formattedDate = now.toLocaleDateString('en-GB', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    })
-    const formattedTime = now.toLocaleTimeString('en-US', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: true,
-    })
+      // Refresh product stock balances from Neon so availableStock stays accurate
+      const refreshedProducts = await fetchInventoryProducts()
+      setProducts(refreshedProducts)
 
-    const newRecord = {
-      id: movementId,
-      timestamp: `${formattedDate}, ${formattedTime}`,
-      dateKey: 'TODAY',
-      sku: selectedProduct.sku,
-      productName: selectedProduct.name,
-      type: option.value,
-      badgeText,
-      direction: effectiveDirection,
-      quantity: absQty,
-      reference:
-        formData.reference.trim() || `DISP-2026-${Math.floor(100 + Math.random() * 900)}`,
-      performedBy: currentUser?.name || 'Warehouse Staff',
-      reasonCode: formData.reasonCode,
-      notes: formData.notes.trim() || formData.reasonCode,
+      setRecordedSummary({
+        id: createdMovement.id,
+        typeLabel: option.summaryLabel,
+        status: 'Recorded',
+      })
+
+      setFormData((prev) => ({
+        ...prev,
+        quantity: '',
+        reference: '',
+        notes: '',
+      }))
+      setActiveView('recorded')
+    } catch (err) {
+      setFormError(err.message || 'Failed to save stock movement.')
+    } finally {
+      setIsSubmitting(false)
     }
-
-    setMovements((prev) => [newRecord, ...prev])
-
-    // 3. Save summary for confirmation screen & switch to 'recorded' view
-    setRecordedSummary({
-      id: movementId,
-      typeLabel: option.summaryLabel,
-      status: 'Recorded',
-    })
-
-    setFormData({
-      type: 'DAMAGED',
-      sku: 'SKU-1004',
-      quantity: '',
-      reference: '',
-      reasonCode: 'Damaged in Transit / Expiry',
-      notes: '',
-    })
-    setActiveView('recorded')
   }
 
   return (
@@ -397,7 +324,7 @@ export default function StockMovementsPage() {
             </span>
             {activeView !== 'recorded' && (
               <span className="rounded-md bg-[#dcfce7] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.5px] text-[#15803d]">
-                • DEMO ENVIRONMENT
+                • LIVE NEON DB
               </span>
             )}
           </div>
@@ -406,7 +333,7 @@ export default function StockMovementsPage() {
           </h1>
           <p className="mt-1 text-[13.5px] text-[#64748b]">
             {activeView === 'recorded'
-              ? 'The stock movement has been added to the prototype activity log.'
+              ? 'The stock movement has been recorded and persisted to the database.'
               : 'Track inventory movements and manually record stock adjustments.'}
           </p>
         </div>
@@ -414,7 +341,8 @@ export default function StockMovementsPage() {
         {activeView === 'history' && (
           <button
             onClick={openDispatchView}
-            className="mt-2 rounded-[9px] bg-brand px-5 py-2.5 text-[13px] font-semibold text-white shadow-sm transition hover:opacity-95"
+            disabled={isLoading || products.length === 0}
+            className="mt-2 rounded-[9px] bg-brand px-5 py-2.5 text-[13px] font-semibold text-white shadow-sm transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Record Manual Dispatch
           </button>
@@ -429,6 +357,13 @@ export default function StockMovementsPage() {
           </button>
         )}
       </div>
+
+      {/* API Connection Error Banner */}
+      {loadError && (
+        <div className="rounded-xl border border-[#fecaca] bg-[#fef2f2] px-5 py-4 text-[13px] font-medium text-[#b91c1c]">
+          <span className="font-bold">Backend Connection Error:</span> {loadError}
+        </div>
+      )}
 
       {/* VIEW 1: MOVEMENT HISTORY TABLE */}
       {activeView === 'history' && (
@@ -509,7 +444,8 @@ export default function StockMovementsPage() {
             {/* Export Button */}
             <button
               onClick={handleExportCsv}
-              className="inline-flex items-center gap-1.5 rounded-[9px] border border-line bg-white px-4 py-2 text-[12.5px] font-semibold text-[#1e293b] transition hover:bg-[#f8fafc]"
+              disabled={filteredMovements.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-[9px] border border-line bg-white px-4 py-2 text-[12.5px] font-semibold text-[#1e293b] transition hover:bg-[#f8fafc] disabled:opacity-50"
             >
               <span>↓</span>
               <span>Export</span>
@@ -531,7 +467,13 @@ export default function StockMovementsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#f1f5f9] text-[13px]">
-                {filteredMovements.length === 0 ? (
+                {isLoading ? (
+                  <tr>
+                    <td colSpan={7} className="py-12 text-center text-[13px] text-[#64748b]">
+                      Loading stock movements from Neon PostgreSQL...
+                    </td>
+                  </tr>
+                ) : filteredMovements.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="py-12 text-center text-[13px] text-[#94a3b8]">
                       No inventory movement records found for the selected filters.
@@ -645,16 +587,16 @@ export default function StockMovementsPage() {
               </label>
               <div className="relative">
                 <select
-                  value={formData.sku}
+                  value={formData.inventoryId}
                   onChange={(e) => {
                     setFormError('')
-                    setFormData({ ...formData, sku: e.target.value })
+                    setFormData({ ...formData, inventoryId: e.target.value })
                   }}
                   className="w-full appearance-none rounded-[10px] border border-line bg-white px-4 py-2.5 pr-10 text-[13px] font-medium text-[#0f172a] outline-none transition focus:border-brand"
                 >
                   {products.map((p) => (
-                    <option key={p.sku} value={p.sku}>
-                      {p.name} ({p.sku})
+                    <option key={p.inventoryId} value={p.inventoryId}>
+                      {p.name} ({p.sku}) — {p.warehouseName}
                     </option>
                   ))}
                 </select>
@@ -664,10 +606,15 @@ export default function StockMovementsPage() {
               </div>
               {selectedProduct && (
                 <p className="mt-2 text-[12px] text-[#64748b]">
-                  Current Stock On Hand:{' '}
+                  Current Stock On Hand (Unreserved):{' '}
                   <span className="font-bold text-[#0f172a]">
-                    {selectedProduct.stock.toLocaleString()} units
+                    {selectedProduct.availableStock.toLocaleString()} units
                   </span>
+                  {selectedProduct.reservedStock > 0 && (
+                    <span className="ml-2 text-[#94a3b8]">
+                      ({selectedProduct.reservedStock} reserved / {selectedProduct.currentStock} total)
+                    </span>
+                  )}
                 </p>
               )}
             </div>
@@ -749,16 +696,18 @@ export default function StockMovementsPage() {
             <div className="flex items-center justify-end gap-3 border-t border-[#f1f5f9] pt-5">
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={backToHistoryView}
-                className="rounded-[9px] border border-line bg-white px-5 py-2.5 text-[13px] font-semibold text-[#1e293b] transition hover:bg-[#f8fafc]"
+                className="rounded-[9px] border border-line bg-white px-5 py-2.5 text-[13px] font-semibold text-[#1e293b] transition hover:bg-[#f8fafc] disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="rounded-[9px] bg-brand px-5 py-2.5 text-[13px] font-semibold text-white shadow-sm transition hover:opacity-95"
+                disabled={isSubmitting}
+                className="rounded-[9px] bg-brand px-5 py-2.5 text-[13px] font-semibold text-white shadow-sm transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                Submit & Update Inventory
+                {isSubmitting ? 'Updating Inventory...' : 'Submit & Update Inventory'}
               </button>
             </div>
           </form>
@@ -787,7 +736,9 @@ export default function StockMovementsPage() {
               Stock movement recorded
             </h2>
             <p className="mt-1.5 text-[13px] text-[#64748b]">
-              Movement ID <span className="font-semibold text-[#334155]">{recordedSummary.id}</span> has been created successfully.
+              Movement ID{' '}
+              <span className="font-semibold text-[#334155]">{recordedSummary.id}</span> has been
+              created successfully.
             </p>
           </div>
 
@@ -891,12 +842,6 @@ export default function StockMovementsPage() {
                 <span className="text-[#64748b]">Performed By</span>
                 <span className="font-semibold text-[#1e293b]">{selectedRow.performedBy}</span>
               </div>
-              {selectedRow.reasonCode && (
-                <div className="flex justify-between">
-                  <span className="text-[#64748b]">Reason Category</span>
-                  <span className="font-semibold text-[#1e293b]">{selectedRow.reasonCode}</span>
-                </div>
-              )}
               <div className="pt-1">
                 <span className="block text-[#64748b]">Audit Notes</span>
                 <p className="mt-1.5 rounded-lg border border-[#f1f5f9] bg-[#f8fafc] p-3 text-[12.5px] text-[#334155]">
