@@ -6,6 +6,7 @@ import Layout from './components/Layout'
 import ProtectedRoute from './components/ProtectedRoute'
 import RoleGuard from './components/RoleGuard'
 import Login from './pages/auth/Login'
+import DashboardPage from './pages/DashboardPage'
 import DemandForecasting from './pages/DemandForecasting'
 import InventoryPage from './pages/InventoryPage'
 import IncomingRequestsPage from './pages/IncomingRequestsPage'
@@ -17,6 +18,7 @@ import ImportCenter from './pages/ImportCenter'
 // 2. Excluded '/stock-movements' so it doesn't render a Placeholder route
 const otherPages = NAV_GROUPS.flatMap((g) => g.items).filter(
   (i) =>
+    i.path !== '/dashboard' &&
     i.path !== '/forecasting' &&
     i.path !== '/inventory' &&
     i.path !== '/requests' &&
@@ -40,6 +42,7 @@ export default function App() {
             <Route element={<Layout />}>
               <Route path="/" element={<HomeRedirect />} />
               <Route element={<RoleGuard />}>
+                <Route path="/dashboard" element={<DashboardPage />} />
                 <Route path="/forecasting" element={<DemandForecasting />} />
                 <Route path="/inventory" element={<InventoryPage />} />
                 <Route path="/requests" element={<IncomingRequestsPage />} />
