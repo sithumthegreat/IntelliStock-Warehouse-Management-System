@@ -1,8 +1,14 @@
+
+import { useState } from 'react'
+
 import Badge from '../../components/Badge'
 import Card from '../../components/Card'
 import DemandChart from '../../components/DemandChart'
 import StatCard from '../../components/StatCard'
 import Table from '../../components/Table'
+
+import { useForecast } from '../../context/ForecastContext'
+
 import {
   chartData,
   explainSummary,
@@ -11,6 +17,8 @@ import {
   shapFactors,
   summaryStats,
 } from '../../data/forecastData'
+
+import { buildDashboard } from '../../utils/forecastView'
 
 const eventColumns = [
   { header: 'Event', cell: (e) => <b>{e.name}</b> },
@@ -22,7 +30,10 @@ const eventColumns = [
 const productColumns = [
   { header: 'Product', cell: (p) => <b>{p.name}</b> },
   { header: 'Forecast (units)', cell: (p) => p.forecast.toLocaleString() },
-  { header: 'Interval', cell: (p) => `${p.low.toLocaleString()} – ${p.high.toLocaleString()}` },
+  {
+    header: 'Interval',
+    cell: (p) => `${p.low.toLocaleString()} – ${p.high.toLocaleString()}`,
+  },
   {
     header: 'Confidence',
     cell: (p) => (
@@ -34,17 +45,26 @@ const productColumns = [
 ]
 
 export default function DashboardTab({ events, onGoToApproval }) {
+  const { result } = useForecast()
+  const [monthIndex, setMonthIndex] = useState(0)
+
+  const live = result ? buildDashboard(result, monthIndex) : null
+
   return (
     <div className="space-y-4">
       <div className="grid gap-4 md:grid-cols-3">
-        {summaryStats.map((stat) => (
+        {(live ? live.stats : summaryStats).map((stat) => (
           <StatCard key={stat.label} {...stat} />
         ))}
       </div>
 
       <Card
         title="Demand forecast"
-        subtitle="Historical sales and forecast with prediction range"
+        subtitle={
+          live
+            ? 'Total monthly sales across all products. Green bars are forecast months.'
+            : 'Sample data. Run a forecast above to see real predictions.'
+        }
         action={
           <button
             onClick={onGoToApproval}
@@ -54,11 +74,14 @@ export default function DashboardTab({ events, onGoToApproval }) {
           </button>
         }
       >
-        <DemandChart data={chartData} />
+        <DemandChart data={live ? live.chart : chartData} />
+
         <div className="mt-4 rounded-[10px] border border-[#cfe0ff] bg-[#f2f7ff] p-3.5 text-xs leading-relaxed text-[#2a4a85]">
           <b>Explainability summary</b>
           <br />
-          {explainSummary}
+          {live
+            ? "Each product's forecast blends its two best-scoring models. The range is an 80% range based on how wrong past forecasts were."
+            : explainSummary}
         </div>
       </Card>
 
@@ -73,40 +96,74 @@ export default function DashboardTab({ events, onGoToApproval }) {
           unit=""
           height={240}
         />
+
         <div className="mt-4">
           <Table columns={eventColumns} rows={events} />
         </div>
       </Card>
 
       <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
-        <Card title="Forecast by product" subtitle="Next-month demand with confidence interval and score">
-          <Table columns={productColumns} rows={forecastProducts} />
+        <Card
+          title="Forecast by product"
+          subtitle={
+            live
+              ? `Demand for ${live.chosenLabel} with an 80% range and confidence`
+              : 'Sample data. Next-month demand with confidence interval and score'
+          }
+          action={
+            live && (
+              <select
+                value={monthIndex}
+                onChange={(e) => setMonthIndex(Number(e.target.value))}
+                className="rounded-lg border border-[#e5eaf2] bg-white px-3 py-2 text-xs font-semibold"
+              >
+                {live.months.map((m, i) => (
+                  <option key={m.start} value={i}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            )
+          }
+        >
+          <Table
+            columns={productColumns}
+            rows={live ? live.products : forecastProducts}
+          />
         </Card>
-        <Card title="Explainability (SHAP)" subtitle="Top Factors driving the forecast">
+
+        <Card
+          title="Explainability (SHAP)"
+          subtitle="Top Factors driving the forecast"
+        >
           <ul>
             {shapFactors.map((f) => (
               <li
-  key={f.name}
-  className="flex items-center gap-3 border-b border-line py-3 last:border-0"
->
-  <span className="w-40 text-xs">{f.name}</span>
+                key={f.name}
+                className="flex items-center gap-3 border-b border-line py-3 last:border-0"
+              >
+                <span className="w-40 text-xs">{f.name}</span>
 
-  <div className="h-2.5 flex-1 rounded-full bg-[#eef2f7]">
-    <div
-  className={`h-full rounded-full ${f.impact >= 0 ? 'bg-accent' : 'bg-[#e5484d]'}`}
-  style={{ width: `${Math.abs(f.impact) * 200}%` }}
-/>
-  </div>
-  <span className="w-12 text-right text-xs font-bold">
-  {f.impact > 0 ? '+' : ''}
-  {f.impact.toFixed(2)}
-</span>
-</li>
+                <div className="h-2.5 flex-1 rounded-full bg-[#eef2f7]">
+                  <div
+                    className={`h-full rounded-full ${
+                      f.impact >= 0 ? 'bg-accent' : 'bg-[#e5484d]'
+                    }`}
+                    style={{ width: `${Math.abs(f.impact) * 200}%` }}
+                  />
+                </div>
+
+                <span className="w-12 text-right text-xs font-bold">
+                  {f.impact > 0 ? '+' : ''}
+                  {f.impact.toFixed(2)}
+                </span>
+              </li>
             ))}
           </ul>
+
           <div className="mt-4 rounded-[10px] border border-[#cfe0ff] bg-[#f2f7ff] p-3.5 text-xs leading-relaxed text-[#2a4a85]">
-  Green factors raise demand, red factors lower it.
-</div>
+            Green factors raise demand, red factors lower it.
+          </div>
         </Card>
       </div>
     </div>

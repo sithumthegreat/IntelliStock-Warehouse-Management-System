@@ -12,6 +12,7 @@ import IncomingRequestsPage from './pages/IncomingRequestsPage'
 import Placeholder from './pages/Placeholder'
 import { NAV_GROUPS } from './config/navigation'
 import ImportCenter from './pages/ImportCenter'
+import { ForecastProvider } from './context/ForecastContext'
 
 const otherPages = NAV_GROUPS.flatMap((g) => g.items).filter(
   (i) => i.path !== '/forecasting' && i.path !== '/inventory' && i.path !== '/requests' && i.path !== '/import'
@@ -25,6 +26,7 @@ function HomeRedirect() {
 export default function App() {
   return (
     <RoleProvider>
+      <ForecastProvider>
       <Router>
         <Routes>
           <Route path="/login" element={<Login />} />
@@ -45,6 +47,7 @@ export default function App() {
           </Route>
         </Routes>
       </Router>
+      </ForecastProvider>
     </RoleProvider>
   )
 }
