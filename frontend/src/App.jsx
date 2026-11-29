@@ -13,6 +13,7 @@ import StockMovementsPage from './pages/StockMovementsPage' // 1. Added missing 
 import Placeholder from './pages/Placeholder'
 import { NAV_GROUPS } from './config/navigation'
 import ImportCenter from './pages/ImportCenter'
+import { ForecastProvider } from './context/ForecastContext'
 
 // 2. Excluded '/stock-movements' so it doesn't render a Placeholder route
 const otherPages = NAV_GROUPS.flatMap((g) => g.items).filter(
@@ -32,6 +33,7 @@ function HomeRedirect() {
 export default function App() {
   return (
     <RoleProvider>
+      <ForecastProvider>
       <Router>
         <Routes>
           <Route path="/login" element={<Login />} />
@@ -53,6 +55,7 @@ export default function App() {
           </Route>
         </Routes>
       </Router>
+      </ForecastProvider>
     </RoleProvider>
   )
 }
