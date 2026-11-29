@@ -1,14 +1,10 @@
-
 import { useState } from 'react'
-
 import Badge from '../../components/Badge'
 import Card from '../../components/Card'
 import DemandChart from '../../components/DemandChart'
 import StatCard from '../../components/StatCard'
 import Table from '../../components/Table'
-
 import { useForecast } from '../../context/ForecastContext'
-
 import {
   chartData,
   explainSummary,
@@ -17,7 +13,6 @@ import {
   shapFactors,
   summaryStats,
 } from '../../data/forecastData'
-
 import { buildDashboard } from '../../utils/forecastView'
 
 const eventColumns = [
@@ -30,10 +25,7 @@ const eventColumns = [
 const productColumns = [
   { header: 'Product', cell: (p) => <b>{p.name}</b> },
   { header: 'Forecast (units)', cell: (p) => p.forecast.toLocaleString() },
-  {
-    header: 'Interval',
-    cell: (p) => `${p.low.toLocaleString()} – ${p.high.toLocaleString()}`,
-  },
+  { header: 'Interval', cell: (p) => `${p.low.toLocaleString()} – ${p.high.toLocaleString()}` },
   {
     header: 'Confidence',
     cell: (p) => (
@@ -47,7 +39,7 @@ const productColumns = [
 export default function DashboardTab({ events, onGoToApproval }) {
   const { result } = useForecast()
   const [monthIndex, setMonthIndex] = useState(0)
-
+  // "live" holds the real forecast once one has been run; until then the sample data is shown
   const live = result ? buildDashboard(result, monthIndex) : null
 
   return (
@@ -75,7 +67,6 @@ export default function DashboardTab({ events, onGoToApproval }) {
         }
       >
         <DemandChart data={live ? live.chart : chartData} />
-
         <div className="mt-4 rounded-[10px] border border-[#cfe0ff] bg-[#f2f7ff] p-3.5 text-xs leading-relaxed text-[#2a4a85]">
           <b>Explainability summary</b>
           <br />
@@ -96,7 +87,6 @@ export default function DashboardTab({ events, onGoToApproval }) {
           unit=""
           height={240}
         />
-
         <div className="mt-4">
           <Table columns={eventColumns} rows={events} />
         </div>
@@ -126,16 +116,10 @@ export default function DashboardTab({ events, onGoToApproval }) {
             )
           }
         >
-          <Table
-            columns={productColumns}
-            rows={live ? live.products : forecastProducts}
-          />
+          <Table columns={productColumns} rows={live ? live.products : forecastProducts} />
         </Card>
 
-        <Card
-          title="Explainability (SHAP)"
-          subtitle="Top Factors driving the forecast"
-        >
+        <Card title="Explainability (SHAP)" subtitle="Top factors driving the forecast">
           <ul>
             {shapFactors.map((f) => (
               <li
@@ -146,9 +130,7 @@ export default function DashboardTab({ events, onGoToApproval }) {
 
                 <div className="h-2.5 flex-1 rounded-full bg-[#eef2f7]">
                   <div
-                    className={`h-full rounded-full ${
-                      f.impact >= 0 ? 'bg-accent' : 'bg-[#e5484d]'
-                    }`}
+                    className={`h-full rounded-full ${f.impact >= 0 ? 'bg-accent' : 'bg-[#e5484d]'}`}
                     style={{ width: `${Math.abs(f.impact) * 200}%` }}
                   />
                 </div>
@@ -160,9 +142,9 @@ export default function DashboardTab({ events, onGoToApproval }) {
               </li>
             ))}
           </ul>
-
           <div className="mt-4 rounded-[10px] border border-[#cfe0ff] bg-[#f2f7ff] p-3.5 text-xs leading-relaxed text-[#2a4a85]">
-            Green factors raise demand, red factors lower it.
+            Green factors raise demand, red factors lower it. Illustrative values; real SHAP output
+            needs the trained model.
           </div>
         </Card>
       </div>
