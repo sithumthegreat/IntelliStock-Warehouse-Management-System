@@ -1,23 +1,19 @@
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Badge from '../components/Badge'
 import Card from '../components/Card'
 import StatCard from '../components/StatCard'
 import Table from '../components/Table'
-import {
-  BASE_RECORDS,
-  TEMPLATE_CSV,
-  initialHistory,
-  initialSales,
-  knownProducts,
-} from '../data/importData'
-import usePersistentState from '../hooks/usePersistentState'
+import { useForecast } from '../context/ForecastContext'
+import { TEMPLATE_CSV, exampleRows } from '../data/importData'
+import { getSalesSummary, importSales, listImports, listProducts } from '../services/forecastApi'
 import { parseSalesCsv } from '../utils/salesCsv'
 
-const knownIds = knownProducts.map((p) => p.id)
 const templateHref = 'data:text/csv;charset=utf-8,' + encodeURIComponent(TEMPLATE_CSV)
-const nameOf = (id) => knownProducts.find((p) => p.id === id)?.name ?? id
 const money = (n) => `Rs. ${Number(n).toLocaleString()}`
-const statusTone = { Completed: 'green', 'Completed with errors': 'amber' }
+const dateText = (value) =>
+  new Date(value).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+const statusLabel = (s) => s.charAt(0) + s.slice(1).toLowerCase().replaceAll('_', ' ')
+const statusTone = { COMPLETED: 'green', COMPLETED_WITH_ERRORS: 'amber', FAILED: 'red' }
 
 const formatSize = (bytes) =>
   bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`
@@ -33,24 +29,40 @@ const fileStatus = (f) => {
 const primaryBtn =
   'cursor-pointer rounded-lg bg-[#1677ff] px-4 py-2.5 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-40'
 const altBtn =
-  'cursor-pointer rounded-lg border border-[#e5eaf2] bg-white px-4 py-2.5 text-xs font-bold hover:bg-[#f3f6fb]'
-const linkBtn = 'cursor-pointer font-bold text-[#1677ff] hover:underline'
-
-const rowColumns = [
-  { header: 'Date', cell: (r) => r.date },
-  { header: 'Product', cell: (r) => `${r.product} · ${nameOf(r.product)}` },
-  { header: 'Quantity', cell: (r) => r.quantity },
-  { header: 'Unit price', cell: (r) => money(r.price) },
-  { header: 'Validation', cell: () => <Badge tone="green">Valid</Badge> },
-]
+  'cursor-pointer rounded-lg border border-[#e5eaf2] bg-white px-4 py-2.5 text-xs font-bold hover:bg-[#f3f6fb] disabled:cursor-not-allowed disabled:opacity-40'
 
 export default function ImportCenter() {
-  const [sales, setSales] = usePersistentState('is_sales', initialSales)
-  const [history, setHistory] = usePersistentState('is_import_history', initialHistory)
-  const [file, setFile] = useState(null) // { name, rows, errors, warnings }
+  const { run: runForecast } = useForecast()
+  const [products, setProducts] = useState([])
+  const [summary, setSummary] = useState(null)
+  const [history, setHistory] = useState([])
+  const [loadError, setLoadError] = useState('')
+  const [file, setFile] = useState(null) // { name, size, content, rows, errors, warnings, total }
   const [excluded, setExcluded] = useState([]) // line numbers the user chose to leave out
   const [dragging, setDragging] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const [forecastAfter, setForecastAfter] = useState(true)
+  const [notice, setNotice] = useState(null) // { tone: 'success' | 'error', text }
   const inputRef = useRef(null)
+
+  const knownIds = products.map((p) => p.product_id)
+  const nameOf = (id) => products.find((p) => p.product_id === id)?.product_name ?? id
+
+  const refresh = useCallback(async () => {
+    try {
+      const [productList, salesSummary, imports] = await Promise.all([listProducts(), getSalesSummary(), listImports()])
+      setProducts(productList)
+      setSummary(salesSummary)
+      setHistory(imports)
+      setLoadError('')
+    } catch (problem) {
+      setLoadError(problem.message)
+    }
+  }, [])
+
+  useEffect(() => {
+    refresh()
+  }, [refresh])
 
   const clearFile = () => {
     setFile(null)
@@ -59,20 +71,24 @@ export default function ImportCenter() {
 
   const readFile = async (f) => {
     if (!f) return
+    setNotice(null)
     setExcluded([])
-    const info = { name: f.name, size: f.size, rows: [], errors: [], warnings: [], total: 0 }
+    if (products.length === 0) {
+      setNotice({ tone: 'error', text: 'Cannot check product IDs because the forecasting service is not reachable.' })
+      return
+    }
+    const info = { name: f.name, size: f.size, content: '', rows: [], errors: [], warnings: [], total: 0 }
     setFile({ ...info, reading: true }) // show the file card straight away
 
     if (!/\.csv$/i.test(f.name)) {
       setFile({
         ...info,
-        errors: [
-          { line: '–', field: 'file', issue: 'Only .csv files are supported here. In Excel, use Save As > CSV.' },
-        ],
+        errors: [{ line: '–', field: 'file', issue: 'Only .csv files are supported here. In Excel, use Save As > CSV.' }],
       })
       return
     }
-    setFile({ ...info, ...parseSalesCsv(await f.text(), knownIds) })
+    const content = await f.text()
+    setFile({ ...info, content, ...parseSalesCsv(content, knownIds) })
   }
 
   const importable = file ? file.rows.filter((r) => !excluded.includes(r.line)) : []
@@ -80,33 +96,34 @@ export default function ImportCenter() {
   const setExclusion = (line, exclude) =>
     setExcluded(exclude ? [...new Set([...excluded, line])] : excluded.filter((l) => l !== line))
 
-  const commit = () => {
-    const stamp = Date.now()
-    setSales([
-      ...importable.map((r, i) => ({
-        id: `${stamp}-${i}`,
-        date: r.date,
-        product: r.product,
-        quantity: r.quantity,
-        price: r.price,
-      })),
-      ...sales,
-    ])
-    setHistory([
-      {
-        id: String(stamp),
-        file: file.name,
-        date: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
-        records: importable.length,
-        status: file.errors.length ? 'Completed with errors' : 'Completed',
-      },
-      ...history,
-    ])
-    setFile(null)
-    setExcluded([])
+  const commit = async () => {
+    setImporting(true)
+    setNotice(null)
+    try {
+      const done = await importSales({ fileName: file.name, content: file.content, excludeLines: excluded })
+      const skipped = done.partial_week_skipped ? ` The unfinished week of ${dateText(done.partial_week_skipped)} was left out.` : ''
+      const already = done.weeks_already_there ? ` ${done.weeks_already_there} product-weeks were already in the database.` : ''
+      setNotice({
+        tone: 'success',
+        text: `Added ${done.rows_added} weekly records (${dateText(done.first_week)} to ${dateText(done.last_week)}).${already}${skipped}${forecastAfter ? ' A new forecast is running.' : ''}`,
+      })
+      clearFile()
+      await refresh()
+      if (forecastAfter) runForecast(3) // keeps running even if you move to another page
+    } catch (problem) {
+      setNotice({ tone: 'error', text: problem.message })
+    } finally {
+      setImporting(false)
+    }
   }
 
-  const removeRecord = (id) => setSales(sales.filter((s) => s.id !== id))
+  const rowColumns = [
+    { header: 'Date', cell: (r) => r.date },
+    { header: 'Product', cell: (r) => `${r.product} · ${nameOf(r.product)}` },
+    { header: 'Quantity', cell: (r) => r.quantity },
+    { header: 'Unit price', cell: (r) => money(r.price) },
+    { header: 'Validation', cell: () => <Badge tone="green">Valid</Badge> },
+  ]
 
   const errorColumns = [
     { header: 'Row', cell: (e) => e.line },
@@ -150,37 +167,31 @@ export default function ImportCenter() {
     },
   ]
 
-  const salesColumns = [
-    { header: 'Date', cell: (r) => r.date },
-    { header: 'Product', cell: (r) => `${r.product} · ${nameOf(r.product)}` },
-    { header: 'Quantity', cell: (r) => r.quantity },
-    { header: 'Unit price', cell: (r) => money(r.price) },
+  const historyColumns = [
+    { header: 'File name', cell: (h) => <b>{h.file_name}</b> },
+    { header: 'Date', cell: (h) => dateText(h.uploaded_at) },
+    { header: 'Rows saved', cell: (h) => `${h.successful_records} of ${h.total_records}` },
     {
-      header: 'Action',
-      cell: (r) => (
-        <button onClick={() => removeRecord(r.id)} className={linkBtn}>
-          Delete
-        </button>
-      ),
+      header: 'Status',
+      cell: (h) => <Badge tone={statusTone[h.import_status] ?? 'blue'}>{statusLabel(h.import_status)}</Badge>,
     },
   ]
 
-  const historyColumns = [
-    { header: 'File name', cell: (h) => <b>{h.file}</b> },
-    { header: 'Date', cell: (h) => h.date },
-    { header: 'Records', cell: (h) => h.records.toLocaleString() },
-    { header: 'Status', cell: (h) => <Badge tone={statusTone[h.status] ?? 'blue'}>{h.status}</Badge> },
-  ]
-
-  const previewRows = file ? importable : sales
+  const previewRows = file ? importable : exampleRows
 
   return (
     <div className="space-y-4">
+      {loadError && (
+        <p role="alert" className="rounded-lg bg-[#fdecec] p-3 text-xs font-semibold text-[#c53030]">
+          {loadError}
+        </p>
+      )}
+
       <div className="grid gap-4 md:grid-cols-3">
         <StatCard
           label="Records in system"
-          value={(BASE_RECORDS + sales.length).toLocaleString()}
-          note="Historical sales data"
+          value={summary ? summary.records.toLocaleString() : '…'}
+          note={summary ? `Weekly records · ${summary.products} products` : 'Loading'}
         />
         <StatCard
           label="Validation errors"
@@ -189,14 +200,14 @@ export default function ImportCenter() {
         />
         <StatCard
           label="Last import"
-          value={history[0]?.date ?? '—'}
-          note={history[0]?.file ?? 'No imports yet'}
+          value={history[0] ? dateText(history[0].uploaded_at) : '—'}
+          note={history[0]?.file_name ?? 'No imports yet'}
         />
       </div>
 
       <Card
         title="Import historical sales"
-        subtitle="Upload a CSV file (columns: date, product_id, quantity, price)"
+        subtitle="Upload a CSV file (columns: date, product_id, quantity, price). One row per product per week, or daily rows, which are added up into weeks."
       >
         <div
           role="button"
@@ -220,7 +231,7 @@ export default function ImportCenter() {
           <div className="text-3xl text-[#1677ff]">⇧</div>
           <b>Choose a sales file or drop it here</b>
           <p className="mt-1 text-[#718096]">
-            CSV is read in your browser ·{' '}
+            CSV is checked in your browser and again on the server ·{' '}
             <a
               href={templateHref}
               download="sales_template.csv"
@@ -265,13 +276,30 @@ export default function ImportCenter() {
           </div>
         )}
 
-        <div className="mt-4 flex justify-end gap-2">
-          <button className={altBtn} disabled={!file} onClick={clearFile}>
-            Clear
-          </button>
-          <button className={primaryBtn} disabled={!importable.length} onClick={commit}>
-            Import {importable.length} valid rows
-          </button>
+        {notice && (
+          <p
+            role={notice.tone === 'error' ? 'alert' : 'status'}
+            className={`mt-4 rounded-lg p-3 text-xs font-semibold ${
+              notice.tone === 'error' ? 'bg-[#fdecec] text-[#c53030]' : 'bg-[#e9f8f1] text-[#13865d]'
+            }`}
+          >
+            {notice.text}
+          </p>
+        )}
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold">
+            <input type="checkbox" checked={forecastAfter} onChange={(e) => setForecastAfter(e.target.checked)} />
+            Run a new forecast after importing
+          </label>
+          <div className="flex gap-2">
+            <button className={altBtn} disabled={!file || importing} onClick={clearFile}>
+              Clear
+            </button>
+            <button className={primaryBtn} disabled={!importable.length || importing} onClick={commit}>
+              {importing ? 'Importing…' : `Import ${importable.length} valid rows`}
+            </button>
+          </div>
         </div>
       </Card>
 
@@ -285,18 +313,12 @@ export default function ImportCenter() {
       )}
 
       {file?.warnings.length > 0 && (
-        <Card
-          title="Data quality warnings"
-          subtitle="Unusual rows found. Choose what to do before importing"
-        >
+        <Card title="Data quality warnings" subtitle="Unusual rows found. Choose what to do before importing">
           <Table columns={warningColumns} rows={file.warnings} />
         </Card>
       )}
 
-      <Card
-        title="Data preview"
-        subtitle={file ? `First rows of ${file.name}` : 'Example of the expected format'}
-      >
+      <Card title="Data preview" subtitle={file ? `First rows of ${file.name}` : 'Example of the expected format'}>
         {previewRows.length === 0 ? (
           <p className="py-6 text-center text-[#718096]">No valid rows to show.</p>
         ) : (
@@ -304,19 +326,12 @@ export default function ImportCenter() {
         )}
       </Card>
 
-      <Card
-        title="Sales data management"
-        subtitle={`Review and remove imported records (showing ${Math.min(8, sales.length)} of ${sales.length})`}
-      >
-        {sales.length === 0 ? (
-          <p className="py-6 text-center text-[#718096]">No sales records yet. Import a file to add some.</p>
+      <Card title="Import history" subtitle="Recent imports, read from the database">
+        {history.length === 0 ? (
+          <p className="py-6 text-center text-[#718096]">No imports yet.</p>
         ) : (
-          <Table columns={salesColumns} rows={sales.slice(0, 8)} />
+          <Table columns={historyColumns} rows={history} />
         )}
-      </Card>
-
-      <Card title="Import history" subtitle="Recent import activity">
-        <Table columns={historyColumns} rows={history} />
       </Card>
     </div>
   )

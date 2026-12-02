@@ -29,6 +29,11 @@ export default function ForecastRunBar() {
           {running ? 'Running…' : 'Run forecast'}
         </button>
       </div>
+            {!running && result?.notes?.map((note) => (
+        <p key={note} className="mt-3 rounded-lg bg-[#fff4de] p-3 text-xs font-semibold text-[#b7791f]">
+          {note}
+        </p>
+      ))}
       {error && (
         <p role="alert" className="mt-3 rounded-lg bg-[#fdecec] p-3 text-xs font-semibold text-[#c53030]">
           {error}

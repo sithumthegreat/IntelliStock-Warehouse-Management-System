@@ -20,3 +20,12 @@ async function request(path, options) {
 
 export const runForecastFromDatabase = (months = 3) =>
   request(`/forecast/from-database?months=${months}`, { method: 'POST' })
+
+const postJson = (path, body) =>
+  request(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+
+export const listProducts = () => request('/products')
+export const getSalesSummary = () => request('/sales/summary')
+export const listImports = () => request('/imports')
+export const importSales = ({ fileName, content, excludeLines }) =>
+  postJson('/imports', { file_name: fileName, content, exclude_lines: excludeLines })
