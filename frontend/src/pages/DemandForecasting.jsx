@@ -1,7 +1,9 @@
-import { useState } from 'react'
+
+import { useEffect, useState } from 'react'
 import Card from '../components/Card'
 import ForecastRunBar from '../components/ForecastRunBar'
 import Tabs from '../components/Tabs'
+import { listProducts } from '../services/forecastApi'
 import { contextEvents } from '../data/forecastData'
 import BusinessContextTab from './forecasting/BusinessContextTab'
 import DashboardTab from './forecasting/DashboardTab'
@@ -11,9 +13,19 @@ const TABS = ['Dashboard', 'Business Context', 'Models', 'History', 'Schedule', 
 export default function DemandForecasting() {
   const [activeTab, setActiveTab] = useState('Dashboard')
   const [events, setEvents] = useState(contextEvents)
+  const [products, setProducts] = useState([])
 
-  const addEvent = (event) => setEvents([...events, { ...event, id: Date.now() }])
-  const removeEvent = (id) => setEvents(events.filter((e) => e.id !== id))
+  useEffect(() => {
+    listProducts()
+      .then(setProducts)
+      .catch((error) => console.error('Failed to load products:', error))
+  }, [])
+
+  const addEvent = (event) =>
+    setEvents((current) => [...current, { ...event, id: Date.now() }])
+
+  const removeEvent = (id) =>
+    setEvents((current) => current.filter((e) => e.id !== id))
 
   return (
     <>
@@ -21,11 +33,19 @@ export default function DemandForecasting() {
       <Tabs tabs={TABS} active={activeTab} onChange={setActiveTab} />
 
       {activeTab === 'Dashboard' && (
-        <DashboardTab events={events} onGoToApproval={() => setActiveTab('Approval')} />
+        <DashboardTab
+          events={events}
+          onGoToApproval={() => setActiveTab('Approval')}
+        />
       )}
 
       {activeTab === 'Business Context' && (
-        <BusinessContextTab events={events} onAdd={addEvent} onRemove={removeEvent} />
+        <BusinessContextTab
+          events={events}
+          onAdd={addEvent}
+          onRemove={removeEvent}
+          products={products}
+        />
       )}
 
       {activeTab !== 'Dashboard' && activeTab !== 'Business Context' && (
