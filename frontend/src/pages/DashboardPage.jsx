@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react'
+import React, { useMemo, useState } from 'react'
 
 /*
 DASHBOARD PAGE
@@ -8,6 +8,9 @@ trends, SKU stock health distribution, low/out-of-stock alerts, open purchase or
 and pending retail requests.
 */
 
+// ============================================================================
+// BASE DATA
+// ============================================================================
 const INVENTORY_ITEMS = [
   { sku: 'SKU-1001', product: 'Premium Arabica Coffee', category: 'Beverages', available: 1280, safetyStock: 400, unitCost: 120, status: 'Healthy' },
   { sku: 'SKU-1002', product: 'Organic Green Tea', category: 'Beverages', available: 185, safetyStock: 250, unitCost: 180, status: 'Low stock' },
@@ -18,12 +21,206 @@ const INVENTORY_ITEMS = [
   { sku: 'SKU-1007', product: 'Sparkling Water', category: 'Beverages', available: 980, safetyStock: 300, unitCost: 85, status: 'Healthy' },
 ]
 
+const DEMAND_SERIES_BY_SKU = {
+  'SKU-1002': [
+    { month: 'May', value: 112, forecast: false },
+    { month: 'Jun', value: 180, forecast: false },
+    { month: 'Jul', value: 148, forecast: false },
+    { month: 'Aug', value: 248, forecast: false },
+    { month: 'Sep', value: 298, forecast: false },
+    { month: 'Oct', value: 346, forecast: false },
+    { month: 'Nov', value: 372, forecast: true },
+    { month: 'Dec', value: 412, forecast: true },
+  ],
+  'SKU-1001': [
+    { month: 'May', value: 290, forecast: false },
+    { month: 'Jun', value: 315, forecast: false },
+    { month: 'Jul', value: 305, forecast: false },
+    { month: 'Aug', value: 350, forecast: false },
+    { month: 'Sep', value: 380, forecast: false },
+    { month: 'Oct', value: 410, forecast: false },
+    { month: 'Nov', value: 435, forecast: true },
+    { month: 'Dec', value: 465, forecast: true },
+  ],
+  'SKU-1004': [
+    { month: 'May', value: 140, forecast: false },
+    { month: 'Jun', value: 155, forecast: false },
+    { month: 'Jul', value: 168, forecast: false },
+    { month: 'Aug', value: 190, forecast: false },
+    { month: 'Sep', value: 215, forecast: false },
+    { month: 'Oct', value: 230, forecast: false },
+    { month: 'Nov', value: 248, forecast: true },
+    { month: 'Dec', value: 270, forecast: true },
+  ],
+  'SKU-1006': [
+    { month: 'May', value: 130, forecast: false },
+    { month: 'Jun', value: 142, forecast: false },
+    { month: 'Jul', value: 138, forecast: false },
+    { month: 'Aug', value: 164, forecast: false },
+    { month: 'Sep', value: 178, forecast: false },
+    { month: 'Oct', value: 192, forecast: false },
+    { month: 'Nov', value: 205, forecast: true },
+    { month: 'Dec', value: 224, forecast: true },
+  ],
+}
+
+const DEFAULT_SERIES = [
+  { month: 'May', value: 160, forecast: false },
+  { month: 'Jun', value: 185, forecast: false },
+  { month: 'Jul', value: 175, forecast: false },
+  { month: 'Aug', value: 210, forecast: false },
+  { month: 'Sep', value: 235, forecast: false },
+  { month: 'Oct', value: 260, forecast: false },
+  { month: 'Nov', value: 280, forecast: true },
+  { month: 'Dec', value: 305, forecast: true },
+]
+
 const OPEN_PURCHASE_ORDERS = [
   { id: 'PO-2026-041', supplier: 'Dlakiri Wholesale Ltd.', value: 186000, status: 'Awaiting response' },
   { id: 'PO-2026-039', supplier: 'Lanka Consumer Goods', value: 221500, status: 'In transit' },
 ]
 
+// ============================================================================
+// ZONE 2 COMPONENT: DEMAND OVERVIEW SVG CHART
+// ============================================================================
+function DemandOverviewChart({ data }) {
+  const width = 560
+  const height = 220
+  const padLeft = 38
+  const padRight = 22
+  const padTop = 26
+  const padBottom = 32
+
+  const maxVal = Math.max(400, ...data.map((d) => d.value))
+  const yTicks = [0, 100, 200, 300, 400]
+  const chartW = width - padLeft - padRight
+  const chartH = height - padTop - padBottom
+
+  const getX = (idx) =>
+    data.length === 1 ? padLeft + chartW / 2 : padLeft + (idx / (data.length - 1)) * chartW
+  const getY = (val) => padTop + chartH - (Math.min(val, maxVal) / maxVal) * chartH
+
+  const points = data.map((d, idx) => ({ ...d, x: getX(idx), y: getY(d.value), idx }))
+  const actualPoints = points.filter((p) => !p.forecast)
+  const lastActual = actualPoints[actualPoints.length - 1]
+  const forecastPoints = lastActual
+    ? [lastActual, ...points.filter((p) => p.forecast)]
+    : points.filter((p) => p.forecast)
+
+  const toPolyline = (pts) => pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
+
+  return (
+    <div className="w-full">
+      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-56 overflow-visible">
+        {yTicks.map((tick) => {
+          const y = getY(tick)
+          return (
+            <g key={tick}>
+              <line
+                x1={padLeft}
+                y1={y}
+                x2={width - padRight}
+                y2={y}
+                stroke="#f1f5f9"
+                strokeWidth="1"
+              />
+              <text
+                x={padLeft - 8}
+                y={y + 4}
+                textAnchor="end"
+                className="fill-slate-400 text-[10px]"
+              >
+                {tick}
+              </text>
+            </g>
+          )
+        })}
+
+        {lastActual && forecastPoints.length > 1 && (
+          <g>
+            <line
+              x1={lastActual.x}
+              y1={padTop - 8}
+              x2={lastActual.x}
+              y2={padTop + chartH}
+              stroke="#86efac"
+              strokeWidth="1"
+              strokeDasharray="3 3"
+            />
+            <text
+              x={lastActual.x + 12}
+              y={padTop - 8}
+              className="fill-emerald-600 text-[10px] font-medium"
+            >
+              Forecast →
+            </text>
+          </g>
+        )}
+
+        {actualPoints.length > 1 && (
+          <polyline
+            fill="none"
+            stroke="#2563eb"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            points={toPolyline(actualPoints)}
+          />
+        )}
+
+        {forecastPoints.length > 1 && (
+          <polyline
+            fill="none"
+            stroke="#16a34a"
+            strokeWidth="2.2"
+            strokeDasharray="5 5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            points={toPolyline(forecastPoints)}
+          />
+        )}
+
+        {points.map((p) => (
+          <g key={p.month}>
+            <circle
+              cx={p.x}
+              cy={p.y}
+              r="3"
+              fill={p.forecast ? '#16a34a' : '#2563eb'}
+            />
+            <text
+              x={p.x}
+              y={height - 10}
+              textAnchor="middle"
+              className="fill-slate-400 text-[10px]"
+            >
+              {p.month}
+            </text>
+          </g>
+        ))}
+      </svg>
+
+      <div className="flex items-center justify-between mt-1 px-2 text-xs">
+        <div className="flex items-center gap-6">
+          <span className="flex items-center gap-1.5 font-medium text-blue-600">
+            <span className="w-3 h-0.5 bg-blue-600 inline-block rounded" />
+            Actual demand
+          </span>
+          <span className="flex items-center gap-1.5 font-medium text-emerald-600">
+            <span className="w-3 h-0.5 border-t-2 border-dashed border-emerald-600 inline-block" />
+            Forecast demand
+          </span>
+        </div>
+        <span className="text-[11px] text-slate-400">Month</span>
+      </div>
+    </div>
+  )
+}
+
 export default function DashboardPage() {
+  const [selectedSku, setSelectedSku] = useState('SKU-1002')
+  const [dateRange, setDateRange] = useState('May–Dec 2026')
+
   const stats = useMemo(() => {
     const totalSkus = INVENTORY_ITEMS.length
     const healthyCount = INVENTORY_ITEMS.filter((i) => i.status === 'Healthy').length
@@ -41,9 +238,49 @@ export default function DashboardPage() {
     }
   }, [])
 
+  const activeChartSeries = useMemo(() => {
+    const raw = DEMAND_SERIES_BY_SKU[selectedSku] || DEFAULT_SERIES
+    if (dateRange === 'May–Oct 2026') return raw.filter((d) => !d.forecast)
+    if (dateRange === 'Oct–Dec 2026') return raw.filter((d) => d.month === 'Oct' || d.forecast)
+    return raw
+  }, [selectedSku, dateRange])
+
+  const handleExportReport = () => {
+    const rows = [
+      ['Section', 'ID / SKU', 'Name / Supplier', 'Metric / Value', 'Status'],
+      ['KPI', 'INV-VAL', 'Total Inventory Value', stats.totalValue, 'Active'],
+      ['KPI', 'SKU-CNT', 'Active Products (SKUs)', String(stats.totalSkus), 'Active'],
+      ...stats.needsReview.map((item) => [
+        'Needs Review',
+        item.sku,
+        item.product,
+        `${item.available} / ${item.safetyStock} units`,
+        item.status,
+      ]),
+      ...OPEN_PURCHASE_ORDERS.map((po) => [
+        'Open PO',
+        po.id,
+        po.supplier,
+        `LKR ${po.value.toLocaleString()}`,
+        po.status,
+      ]),
+    ]
+
+    const csv = rows.map((r) => r.map((v) => `"${v}"`).join(',')).join('\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'intellistock-dashboard-report.csv'
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
   return (
-    <div className="w-full px-6 md:px-10 py-6 max-w-7xl mx-auto">
-      {/* Header */}
+    <div className="w-full">
+      {/* ==================================================================== */}
+      {/* ZONE 1: HEADER, EXPORT REPORT BUTTON & 4 SUMMARY KPI CARDS           */}
+      {/* ==================================================================== */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
@@ -54,9 +291,15 @@ export default function DashboardPage() {
             Inventory, demand and procurement at a glance
           </p>
         </div>
+
+        <button
+          onClick={handleExportReport}
+          className="self-start sm:self-auto bg-[#2563eb] hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-semibold transition-colors shadow-sm cursor-pointer"
+        >
+          Export report
+        </button>
       </div>
 
-      {/* Row 1: 4 Summary KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-6">
         <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
           <p className="text-xs font-medium text-slate-500">Total inventory value</p>
@@ -82,6 +325,48 @@ export default function DashboardPage() {
           <p className="text-xs font-medium text-slate-500">Open purchase orders</p>
           <h3 className="text-2xl font-extrabold text-slate-900 mt-2">{OPEN_PURCHASE_ORDERS.length}</h3>
           <p className="text-xs text-slate-400 mt-2">Awaiting response or in transit</p>
+        </div>
+      </div>
+
+      {/* ==================================================================== */}
+      {/* ZONE 2: DEMAND OVERVIEW CHART                                        */}
+      {/* ==================================================================== */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-6">
+        <div className="lg:col-span-7 bg-white p-6 rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">Demand overview</h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Monthly quantity for one selected product · units
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4 mb-4">
+              <select
+                value={selectedSku}
+                onChange={(e) => setSelectedSku(e.target.value)}
+                aria-label="Select product for demand overview"
+                className="w-full px-3.5 py-2 bg-white border border-gray-200 rounded-lg text-xs font-semibold text-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+              >
+                {INVENTORY_ITEMS.map((item) => (
+                  <option key={item.sku} value={item.sku}>
+                    {item.product} ({item.sku})
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={dateRange}
+                onChange={(e) => setDateRange(e.target.value)}
+                aria-label="Select demand date range"
+                className="w-full px-3.5 py-2 bg-white border border-gray-200 rounded-lg text-xs font-semibold text-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+              >
+                <option value="May–Dec 2026">May–Dec 2026</option>
+                <option value="May–Oct 2026">May–Oct 2026 (Actual)</option>
+                <option value="Oct–Dec 2026">Oct–Dec 2026 (Forecast)</option>
+              </select>
+            </div>
+          </div>
+
+          <DemandOverviewChart data={activeChartSeries} />
         </div>
       </div>
     </div>
