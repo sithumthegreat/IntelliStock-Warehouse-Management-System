@@ -1,5 +1,11 @@
-
 import { useMemo, useState } from 'react'
+
+/*
+WHAT-IF SIMULATOR PAGE
+Owner: dahami dias (Index: 245022A)
+Purpose: This component allows warehouse managers to simulate demand surges, lead-time
+delays, and safety-stock adjustments to evaluate stockout risks and reorder impacts.
+*/
 
 // Demo data. Replace with API data when integration is ready.
 const PRODUCTS = [
