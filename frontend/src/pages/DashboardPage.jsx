@@ -81,6 +81,11 @@ const OPEN_PURCHASE_ORDERS = [
   { id: 'PO-2026-039', supplier: 'Lanka Consumer Goods', value: 221500, status: 'In transit' },
 ]
 
+const PENDING_REQUESTS = [
+  { id: 'REQ-108', product: 'Organic Green Tea', units: 80 },
+  { id: 'REQ-109', product: 'Almond Milk 1L', units: 50 },
+]
+
 // ============================================================================
 // ZONE 2 COMPONENT: DEMAND OVERVIEW SVG CHART
 // ============================================================================
@@ -575,6 +580,66 @@ export default function DashboardPage() {
               ))}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {/* ==================================================================== */}
+      {/* ZONE 5: OPEN PURCHASE ORDERS & PENDING RETAIL REQUESTS               */}
+      {/* ==================================================================== */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-6">
+        <div className="lg:col-span-7 bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
+          <h3 className="text-base font-bold text-slate-900">Open purchase orders</h3>
+          <p className="text-xs text-slate-400 mt-0.5 mb-4">
+            {OPEN_PURCHASE_ORDERS.length} open orders · awaiting response or in transit
+          </p>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase tracking-wider border-y border-gray-100">
+                  <th className="py-3 px-4">Order ID</th>
+                  <th className="py-3 px-4">Supplier</th>
+                  <th className="py-3 px-4">Value (LKR)</th>
+                  <th className="py-3 px-4">Status</th>
+                </tr>
+              </thead>
+              <tbody className="text-xs divide-y divide-gray-100">
+                {OPEN_PURCHASE_ORDERS.map((po) => (
+                  <tr key={po.id} className="hover:bg-slate-50/70 transition-colors">
+                    <td className="py-3.5 px-4 font-semibold text-slate-700">{po.id}</td>
+                    <td className="py-3.5 px-4 text-slate-600">{po.supplier}</td>
+                    <td className="py-3.5 px-4 font-semibold text-slate-700">
+                      {po.value.toLocaleString()}
+                    </td>
+                    <td className="py-3.5 px-4 text-slate-600">{po.status}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="lg:col-span-5 bg-white p-6 rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">Pending retail requests</h3>
+            <p className="text-xs text-slate-400 mt-0.5 mb-4">Awaiting manager action</p>
+
+            <div className="divide-y divide-gray-100">
+              {PENDING_REQUESTS.map((req) => (
+                <div key={req.id} className="py-3 text-xs font-semibold text-slate-700">
+                  {req.product} · {req.units} units
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => navigate('/requests')}
+            className="w-full mt-5 py-2.5 px-4 rounded-lg border border-gray-200 hover:bg-gray-50 text-xs font-semibold text-blue-600 transition-colors cursor-pointer"
+          >
+            View requests →
+          </button>
         </div>
       </div>
     </div>
