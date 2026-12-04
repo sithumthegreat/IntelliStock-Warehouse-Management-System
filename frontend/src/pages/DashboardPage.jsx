@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 
 /*
 DASHBOARD PAGE
@@ -217,9 +218,72 @@ function DemandOverviewChart({ data }) {
   )
 }
 
+// ============================================================================
+// ZONE 3 COMPONENT: STOCK STATUS DONUT CHART
+// ============================================================================
+function StockDonutChart({ healthy, lowStock, outOfStock, total }) {
+  const radius = 52
+  const circumference = 2 * Math.PI * radius
+
+  const healthyLen = (healthy / total) * circumference
+  const lowLen = (lowStock / total) * circumference
+  const outLen = (outOfStock / total) * circumference
+
+  return (
+    <div className="relative w-36 h-36 flex items-center justify-center shrink-0">
+      <svg viewBox="0 0 140 140" className="w-36 h-36 -rotate-90">
+        <circle
+          cx="70"
+          cy="70"
+          r={radius}
+          fill="none"
+          stroke="#f1f5f9"
+          strokeWidth="16"
+        />
+        <circle
+          cx="70"
+          cy="70"
+          r={radius}
+          fill="none"
+          stroke="#10b981"
+          strokeWidth="16"
+          strokeDasharray={`${healthyLen} ${circumference}`}
+          strokeDashoffset={0}
+        />
+        <circle
+          cx="70"
+          cy="70"
+          r={radius}
+          fill="none"
+          stroke="#f59e0b"
+          strokeWidth="16"
+          strokeDasharray={`${lowLen} ${circumference}`}
+          strokeDashoffset={-healthyLen}
+        />
+        <circle
+          cx="70"
+          cy="70"
+          r={radius}
+          fill="none"
+          stroke="#ef4444"
+          strokeWidth="16"
+          strokeDasharray={`${outLen} ${circumference}`}
+          strokeDashoffset={-(healthyLen + lowLen)}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+        <span className="text-xl font-extrabold text-slate-900 leading-none">{total}</span>
+        <span className="text-[11px] text-slate-500 mt-1">products</span>
+      </div>
+    </div>
+  )
+}
+
 export default function DashboardPage() {
+  const navigate = useNavigate()
   const [selectedSku, setSelectedSku] = useState('SKU-1002')
   const [dateRange, setDateRange] = useState('May–Dec 2026')
+  const [statusFilter, setStatusFilter] = useState('All')
 
   const stats = useMemo(() => {
     const totalSkus = INVENTORY_ITEMS.length
@@ -329,9 +393,10 @@ export default function DashboardPage() {
       </div>
 
       {/* ==================================================================== */}
-      {/* ZONE 2: DEMAND OVERVIEW CHART                                        */}
+      {/* ZONE 2 & ZONE 3: DEMAND OVERVIEW & STOCK STATUS BY PRODUCT (SKU)     */}
       {/* ==================================================================== */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-6">
+        {/* ZONE 2: DEMAND OVERVIEW CARD */}
         <div className="lg:col-span-7 bg-white p-6 rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between">
           <div>
             <h3 className="text-base font-bold text-slate-900">Demand overview</h3>
@@ -367,6 +432,92 @@ export default function DashboardPage() {
           </div>
 
           <DemandOverviewChart data={activeChartSeries} />
+        </div>
+
+        {/* ZONE 3: STOCK STATUS BY PRODUCT (SKU) CARD */}
+        <div className="lg:col-span-5 bg-white p-6 rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">Stock status by product (SKU)</h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Across all inventory · counts are distinct products.
+            </p>
+
+            <div className="flex items-center justify-between gap-4 my-6">
+              <StockDonutChart
+                healthy={stats.healthyCount}
+                lowStock={stats.lowStockCount}
+                outOfStock={stats.outOfStockCount}
+                total={stats.totalSkus}
+              />
+
+              <div className="flex-1 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-blue-600">
+                    {stats.healthyCount} products
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter(statusFilter === 'Healthy' ? 'All' : 'Healthy')}
+                    className={`px-3 py-1 rounded-md border text-xs font-semibold transition-colors cursor-pointer ${
+                      statusFilter === 'Healthy'
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                        : 'bg-white border-gray-200 text-slate-700 hover:bg-gray-50'
+                    }`}
+                  >
+                    Healthy
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-blue-600">
+                    {stats.lowStockCount} products
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter(statusFilter === 'Low stock' ? 'All' : 'Low stock')}
+                    className={`px-3 py-1 rounded-md border text-xs font-semibold transition-colors cursor-pointer ${
+                      statusFilter === 'Low stock'
+                        ? 'bg-amber-50 border-amber-300 text-amber-700'
+                        : 'bg-white border-gray-200 text-slate-700 hover:bg-gray-50'
+                    }`}
+                  >
+                    Low stock
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-blue-600">
+                    {stats.outOfStockCount} product
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter(statusFilter === 'Out of stock' ? 'All' : 'Out of stock')}
+                    className={`px-3 py-1 rounded-md border text-xs font-semibold transition-colors cursor-pointer ${
+                      statusFilter === 'Out of stock'
+                        ? 'bg-red-50 border-red-300 text-red-700'
+                        : 'bg-white border-gray-200 text-slate-700 hover:bg-gray-50'
+                    }`}
+                  >
+                    Out of stock
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-1 text-[11px] text-slate-400 mb-5">
+              <p>Healthy: available &gt; safety stock</p>
+              <p>Low stock: 0 &lt; available ≤ safety stock</p>
+              <p>Out of stock: available = 0</p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => navigate('/inventory')}
+            className="w-full py-2.5 px-4 rounded-lg border border-gray-200 hover:bg-gray-50 text-xs font-semibold text-blue-600 transition-colors cursor-pointer"
+          >
+            View all inventory
+          </button>
         </div>
       </div>
     </div>
