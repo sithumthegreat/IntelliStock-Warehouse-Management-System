@@ -309,6 +309,12 @@ export default function DashboardPage() {
     return raw
   }, [selectedSku, dateRange])
 
+  const getStatusTextStyle = (status) => {
+    if (status === 'Out of stock') return 'text-red-500 font-semibold'
+    if (status === 'Low stock') return 'text-amber-600 font-semibold'
+    return 'text-emerald-600 font-semibold'
+  }
+
   const handleExportReport = () => {
     const rows = [
       ['Section', 'ID / SKU', 'Name / Supplier', 'Metric / Value', 'Status'],
@@ -518,6 +524,57 @@ export default function DashboardPage() {
           >
             View all inventory
           </button>
+        </div>
+      </div>
+
+      {/* ==================================================================== */}
+      {/* ZONE 4: PRODUCTS NEEDING ATTENTION TABLE                             */}
+      {/* ==================================================================== */}
+      <div className="bg-white rounded-xl border border-gray-200 shadow-sm mb-6 overflow-hidden">
+        <div className="p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">Products needing attention</h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              {stats.needsReview.length} products · quantities and statuses match the inventory summary
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => navigate('/inventory?filter=needs-review')}
+            className="self-start sm:self-auto px-4 py-2 rounded-lg border border-gray-200 hover:bg-gray-50 text-xs font-semibold text-blue-600 transition-colors cursor-pointer"
+          >
+            Review {stats.needsReview.length} products
+          </button>
+        </div>
+
+        <div className="px-6 pb-6 overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase tracking-wider border-y border-gray-100">
+                <th className="py-3 px-4">SKU</th>
+                <th className="py-3 px-4">Product</th>
+                <th className="py-3 px-4">Category</th>
+                <th className="py-3 px-4">Available Units</th>
+                <th className="py-3 px-4">Safety Stock</th>
+                <th className="py-3 px-4">Status</th>
+              </tr>
+            </thead>
+            <tbody className="text-xs divide-y divide-gray-100">
+              {stats.needsReview.map((item) => (
+                <tr key={item.sku} className="hover:bg-slate-50/70 transition-colors">
+                  <td className="py-3.5 px-4 font-semibold text-slate-700">{item.sku}</td>
+                  <td className="py-3.5 px-4 font-semibold text-slate-700">{item.product}</td>
+                  <td className="py-3.5 px-4 text-slate-500">{item.category}</td>
+                  <td className="py-3.5 px-4 font-semibold text-slate-700">{item.available}</td>
+                  <td className="py-3.5 px-4 text-slate-500">{item.safetyStock}</td>
+                  <td className={`py-3.5 px-4 ${getStatusTextStyle(item.status)}`}>
+                    {item.status}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>

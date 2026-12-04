@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 
 /*
 INVENTORY OPTIMIZATION PAGE (Part 2)
@@ -11,6 +12,9 @@ Oct 21st prototype review.
 */
 
 export default function InventoryPage() {
+  const [searchParams, setSearchParams] = useSearchParams() //read the query param and compute displayedInventory in DashboardPage.jsx
+  const isNeedsReview = searchParams.get('filter') === 'needs-review'
+
   const [kpis] = useState([
     { title: 'Total SKUs', value: '7', subtitle: 'Across 4 categories', type: 'neutral' },
     { title: 'Low stock', value: '2', subtitle: 'Replenishment review', type: 'warning' },
@@ -61,6 +65,11 @@ export default function InventoryPage() {
     }
   }
 
+
+  const displayedInventory = isNeedsReview // if the query param is set to 'needs-review', filter the inventoryData to show only items that are not 'Healthy' in dashboard page, otherwise show all items
+    ? inventoryData.filter((item) => item.status !== 'Healthy')
+    : inventoryData
+
   return (
     <div className="w-full px-6 md:px-10 py-6 max-w-7xl mx-auto">
       <div className="flex justify-between items-start mb-8">
@@ -85,14 +94,29 @@ export default function InventoryPage() {
       </div>
 
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm mb-8 overflow-hidden">
-        <div className="p-6 border-b border-gray-100 flex justify-between items-center">
+        <div className="p-6 border-b border-gray-100 flex justify-between items-center"> //updated to flex layout for better alignment in dashboard page.
           <div>
-            <h3 className="text-lg font-bold text-slate-800">Product inventory</h3>
+            <h3 className="text-lg font-bold text-slate-800">
+              {isNeedsReview
+                ? `Needs review · ${displayedInventory.length} products`
+                : `All products · ${displayedInventory.length} products`}
+            </h3>
             <p className="text-xs text-slate-500">Monitor stock on hand and replenishment thresholds</p>
           </div>
-          <button className="bg-[#2563eb] hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-semibold transition-colors shadow-sm">
-            Add product
-          </button>
+          <div className="flex items-center gap-2">
+            {isNeedsReview && (
+              <button
+                type="button"
+                onClick={() => setSearchParams({})}
+                className="border border-gray-300 hover:bg-gray-50 text-slate-700 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+              >
+                Show all ({inventoryData.length})
+              </button>
+            )}
+            <button className="bg-[#2563eb] hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-semibold transition-colors shadow-sm">
+              Add product
+            </button>
+          </div>
         </div>
 
         <div className="p-4 border-b border-gray-100">
@@ -116,7 +140,7 @@ export default function InventoryPage() {
               </tr>
             </thead>
             <tbody className="text-sm divide-y divide-gray-100">
-              {inventoryData.map((item, index) => (
+             {displayedInventory.map((item, index) => (
                 <tr key={index} className="hover:bg-gray-50/50 transition-colors">
                   <td className="p-4 font-medium text-slate-700">{item.sku}</td>
                   <td className="p-4 text-slate-600">{item.product}</td>
