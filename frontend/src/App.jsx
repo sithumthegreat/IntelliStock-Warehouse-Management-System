@@ -14,6 +14,7 @@ import Placeholder from './pages/Placeholder'
 import { NAV_GROUPS } from './config/navigation'
 import ImportCenter from './pages/ImportCenter'
 import { ForecastProvider } from './context/ForecastContext'
+import HelpSupportPage from './pages/HelpSupportPage'
 
 // 2. Excluded '/stock-movements' so it doesn't render a Placeholder route
 const otherPages = NAV_GROUPS.flatMap((g) => g.items).filter(
@@ -22,7 +23,8 @@ const otherPages = NAV_GROUPS.flatMap((g) => g.items).filter(
     i.path !== '/inventory' &&
     i.path !== '/requests' &&
     i.path !== '/import' &&
-    i.path !== '/stock-movements'
+    i.path !== '/stock-movements' &&
+    i.path !== '/help'
 )
 
 function HomeRedirect() {
@@ -47,6 +49,7 @@ export default function App() {
                 <Route path="/requests" element={<IncomingRequestsPage />} />
                 <Route path="/stock-movements" element={<StockMovementsPage />} />
                 <Route path="/import" element={<ImportCenter />} />
+                <Route path="/help" element={<HelpSupportPage />} />
                 {otherPages.map((p) => (
                   <Route key={p.path} path={p.path} element={<Placeholder title={p.title} />} />
                 ))}
