@@ -7,8 +7,6 @@ Owner: dahami dias (Index: 245022A)
 Purpose: Provides quick-access navigation cards, real-time searchable FAQs,
 an inline and modal support request workflow, local submission confirmation,
 and current prototype system status indicators.
-Note for Team: This component has no sidebar/navbar so it can be imported
-directly into the main application layout.
 */
 
 const FAQ_ITEMS = [
@@ -98,6 +96,15 @@ export default function HelpSupportPage() {
     details: '',
   })
 
+  const [isRequestModalOpen, setIsRequestModalOpen] = useState(false)
+  const [modalForm, setModalForm] = useState({
+    topic: 'General question',
+    subject: '',
+    details: '',
+  })
+
+  const [isSubmittedModalOpen, setIsSubmittedModalOpen] = useState(false)
+
   const filteredFaqs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
     if (!q) return FAQ_ITEMS
@@ -120,6 +127,14 @@ export default function HelpSupportPage() {
   const handleInlineSubmit = (e) => {
     e.preventDefault()
     setInlineForm({ topic: 'General question', subject: '', details: '' })
+    setIsSubmittedModalOpen(true)
+  }
+
+  const handleModalSubmit = (e) => {
+    e.preventDefault()
+    setIsRequestModalOpen(false)
+    setModalForm({ topic: 'General question', subject: '', details: '' })
+    setIsSubmittedModalOpen(true)
   }
 
   return (
@@ -206,9 +221,13 @@ export default function HelpSupportPage() {
             </p>
           </div>
 
-          <span className="mt-5 inline-flex items-center gap-1 text-xs font-semibold text-blue-600 self-start">
+          <button
+            type="button"
+            onClick={() => setIsRequestModalOpen(true)}
+            className="mt-5 inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer self-start"
+          >
             Create support request <span aria-hidden="true">→</span>
-          </span>
+          </button>
         </div>
       </div>
 
@@ -435,6 +454,145 @@ export default function HelpSupportPage() {
           </div>
         </div>
       </div>
+
+      {/* BLOCK 6: SUBMIT A SUPPORT REQUEST MODAL */}
+      {isRequestModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="support-modal-title"
+        >
+          <div className="bg-white w-full max-w-md rounded-2xl border border-gray-200 shadow-xl p-6 sm:p-7">
+            <h2
+              id="support-modal-title"
+              className="text-lg font-extrabold text-slate-900"
+            >
+              Submit a support request
+            </h2>
+            <p className="text-xs text-slate-400 mt-1 mb-5">
+              Tell us what you were trying to do and what happened.
+            </p>
+
+            <form onSubmit={handleModalSubmit} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="modal-topic"
+                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                >
+                  Topic
+                </label>
+                <select
+                  id="modal-topic"
+                  value={modalForm.topic}
+                  onChange={(e) =>
+                    setModalForm((prev) => ({ ...prev, topic: e.target.value }))
+                  }
+                  className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-lg text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                >
+                  {TOPIC_OPTIONS.map((topic) => (
+                    <option key={topic} value={topic}>
+                      {topic}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="modal-subject"
+                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                >
+                  Subject
+                </label>
+                <input
+                  id="modal-subject"
+                  type="text"
+                  required
+                  value={modalForm.subject}
+                  onChange={(e) =>
+                    setModalForm((prev) => ({ ...prev, subject: e.target.value }))
+                  }
+                  placeholder="Briefly describe the issue"
+                  className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-lg text-xs text-slate-700 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="modal-details"
+                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                >
+                  Details
+                </label>
+                <textarea
+                  id="modal-details"
+                  rows={4}
+                  required
+                  value={modalForm.details}
+                  onChange={(e) =>
+                    setModalForm((prev) => ({ ...prev, details: e.target.value }))
+                  }
+                  placeholder="What were you trying to do? What happened?"
+                  className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-lg text-xs text-slate-700 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsRequestModalOpen(false)}
+                  className="px-4 py-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-lg bg-[#2563eb] hover:bg-blue-700 text-xs font-semibold text-white transition-colors shadow-sm cursor-pointer"
+                >
+                  Submit request
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* BLOCK 7: SUPPORT REQUEST SUBMITTED CONFIRMATION MODAL */}
+      {isSubmittedModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="submitted-modal-title"
+        >
+          <div className="bg-white w-full max-w-md rounded-2xl border border-gray-200 shadow-xl p-6 sm:p-7">
+            <div className="w-8 h-8 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mb-4">
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+              </svg>
+            </div>
+
+            <h2
+              id="submitted-modal-title"
+              className="text-lg font-extrabold text-slate-900"
+            >
+              Support request submitted
+            </h2>
+            <p className="text-xs text-slate-400 mt-1.5 mb-6 leading-relaxed">
+              Support request recorded locally. No email or ticketing service is connected.
+            </p>
+
+            <button
+              type="button"
+              onClick={() => setIsSubmittedModalOpen(false)}
+              className="px-4 py-2 rounded-lg bg-[#2563eb] hover:bg-blue-700 text-xs font-semibold text-white transition-colors shadow-sm cursor-pointer"
+            >
+              Back to Help &amp; Support
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
