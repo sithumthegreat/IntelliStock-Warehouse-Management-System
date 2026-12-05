@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 /*
@@ -11,8 +11,70 @@ Note for Team: This component has no sidebar/navbar so it can be imported
 directly into the main application layout.
 */
 
+const FAQ_ITEMS = [
+  {
+    id: 'import-sales',
+    question: 'How do I import sales data?',
+    answer:
+      'Navigate to Import Center from the left workspace menu, download the CSV template if needed, and upload your historical monthly sales file to validate SKU codes and quantities.',
+  },
+  {
+    id: 'forecasts-generated',
+    question: 'How are forecasts generated?',
+    answer:
+      'IntelliStock evaluates historical monthly demand per SKU using Moving Average, Weighted Moving Average, and Linear Regression models, automatically selecting the lowest-error model.',
+  },
+  {
+    id: 'create-po',
+    question: 'How do I create a purchase order?',
+    answer:
+      'Open Inventory Optimization or Supplier Selection, review low-stock recommendations against safety stock thresholds, and generate a draft purchase order for supplier approval.',
+  },
+  {
+    id: 'record-delivery',
+    question: 'How do I record a delivery?',
+    answer:
+      'Go to Goods Received, select the open purchase order in transit, verify received unit quantities, and confirm intake to update available warehouse stock.',
+  },
+  {
+    id: 'user-roles',
+    question: 'How do user roles work?',
+    answer:
+      'Role-based access controls determine which workspace modules are visible—such as Requesting Entity users submitting stock requests and Warehouse Managers approving replenishment.',
+  },
+  {
+    id: 'changes-saved',
+    question: 'Will my changes be saved?',
+    answer:
+      'Connected inventory and request workflows persist to the backend database, while local prototype forms and simulation scenarios display an on-screen confirmation.',
+  },
+]
+
 export default function HelpSupportPage() {
   const navigate = useNavigate()
+  const faqSectionRef = useRef(null)
+
+  const [searchQuery, setSearchQuery] = useState('')
+  const [openFaqId, setOpenFaqId] = useState(null)
+
+  const filteredFaqs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    if (!q) return FAQ_ITEMS
+    return FAQ_ITEMS.filter(
+      (item) =>
+        item.question.toLowerCase().includes(q) ||
+        item.answer.toLowerCase().includes(q)
+    )
+  }, [searchQuery])
+
+  const handleToggleFaq = (id) => {
+    setOpenFaqId((prev) => (prev === id ? null : id))
+  }
+
+  const handleUnderstandStatuses = () => {
+    setOpenFaqId('user-roles')
+    faqSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
 
   return (
     <div className="w-full space-y-6">
@@ -75,9 +137,13 @@ export default function HelpSupportPage() {
             </p>
           </div>
 
-          <span className="mt-5 inline-flex items-center gap-1 text-xs font-semibold text-blue-600 self-start">
+          <button
+            type="button"
+            onClick={handleUnderstandStatuses}
+            className="mt-5 inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer self-start"
+          >
             Understand statuses <span aria-hidden="true">→</span>
-          </span>
+          </button>
         </div>
 
         <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between">
@@ -98,6 +164,99 @@ export default function HelpSupportPage() {
             Create support request <span aria-hidden="true">→</span>
           </span>
         </div>
+      </div>
+
+      {/* BLOCK 2: LIVE SEARCH BAR */}
+      <div className="relative w-full">
+        <span className="pointer-events-none absolute inset-y-0 left-4 flex items-center text-slate-400">
+          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+            <circle cx="11" cy="11" r="7" />
+            <path strokeLinecap="round" d="M20 20l-3.5-3.5" />
+          </svg>
+        </span>
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search help articles..."
+          aria-label="Search help articles"
+          className="w-full bg-white border border-gray-200 rounded-xl pl-11 pr-10 py-3 text-xs text-slate-700 placeholder-slate-400 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+        />
+        {searchQuery && (
+          <button
+            type="button"
+            onClick={() => setSearchQuery('')}
+            aria-label="Clear search"
+            className="absolute inset-y-0 right-3.5 flex items-center text-xs text-slate-400 hover:text-slate-600 cursor-pointer"
+          >
+            Clear
+          </button>
+        )}
+      </div>
+
+      {/* BLOCK 3: FREQUENTLY ASKED QUESTIONS (6 EXPANDABLE ACCORDION ROWS) */}
+      <div
+        ref={faqSectionRef}
+        className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm"
+      >
+        <div className="mb-4">
+          <h2 className="text-base font-bold text-slate-900">
+            Frequently asked questions
+          </h2>
+          <p className="text-xs text-slate-400 mt-0.5">
+            Quick answers about the IntelliStock prototype
+          </p>
+        </div>
+
+        {filteredFaqs.length === 0 ? (
+          <div className="py-8 text-center border border-dashed border-gray-200 rounded-lg">
+            <p className="text-xs font-medium text-slate-500">
+              No help articles match &ldquo;{searchQuery}&rdquo;.
+            </p>
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="mt-2 text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+            >
+              Reset search filter
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {filteredFaqs.map((faq) => {
+              const isOpen = openFaqId === faq.id
+              return (
+                <div
+                  key={faq.id}
+                  className="border border-gray-200 rounded-lg overflow-hidden transition-colors"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleToggleFaq(faq.id)}
+                    aria-expanded={isOpen}
+                    className="w-full flex items-center justify-between px-4 py-3 text-left bg-white hover:bg-slate-50/80 transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2.5 text-xs font-semibold text-slate-800">
+                      <span className="text-slate-400 font-bold w-3 text-center">
+                        {isOpen ? '−' : '+'}
+                      </span>
+                      {faq.question}
+                    </span>
+                    <span className="text-[11px] text-slate-400">
+                      {isOpen ? 'Hide' : 'Read'}
+                    </span>
+                  </button>
+
+                  {isOpen && (
+                    <div className="px-4 pb-3.5 pt-1 pl-9 text-xs text-slate-600 bg-slate-50/50 border-t border-gray-100 leading-relaxed">
+                      {faq.answer}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
       </div>
     </div>
   )
