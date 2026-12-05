@@ -50,6 +50,33 @@ const FAQ_ITEMS = [
   },
 ]
 
+const SYSTEM_STATUS_ITEMS = [
+  {
+    id: 'frontend',
+    title: 'Frontend interface',
+    subtitle: 'Running in your browser.',
+    badge: 'Available',
+    badgeStyle: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    iconType: 'check',
+  },
+  {
+    id: 'backend',
+    title: 'Backend and database',
+    subtitle: 'Not configured for this prototype.',
+    badge: 'Not connected',
+    badgeStyle: 'bg-amber-50 text-amber-700 border-amber-200',
+    iconType: 'warning',
+  },
+  {
+    id: 'tracking',
+    title: 'Request tracking',
+    subtitle: 'Request statuses use demonstration data.',
+    badge: 'Preview mode',
+    badgeStyle: 'bg-amber-50 text-amber-700 border-amber-200',
+    iconType: 'warning',
+  },
+]
+
 const TOPIC_OPTIONS = [
   'General question',
   'Stock request & approval workflow',
@@ -278,8 +305,9 @@ export default function HelpSupportPage() {
         )}
       </div>
 
-      {/* BOTTOM 2-COLUMN GRID: BLOCK 4 (INLINE FORM) */}
+      {/* BOTTOM 2-COLUMN GRID: BLOCK 4 (INLINE FORM) & BLOCK 5 (SYSTEM STATUS) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        {/* BLOCK 4: SUBMIT A SUPPORT REQUEST (INLINE FORM) */}
         <div className="lg:col-span-6 bg-white p-6 rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between">
           <div>
             <h2 className="text-base font-bold text-slate-900">
@@ -360,6 +388,50 @@ export default function HelpSupportPage() {
                 Submit request
               </button>
             </form>
+          </div>
+        </div>
+
+        {/* BLOCK 5: SYSTEM STATUS CARD */}
+        <div className="lg:col-span-6 bg-white p-6 rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">System status</h2>
+            <p className="text-xs text-slate-400 mt-0.5 mb-5">
+              Current prototype service status
+            </p>
+
+            <div className="divide-y divide-gray-100">
+              {SYSTEM_STATUS_ITEMS.map((item) => (
+                <div
+                  key={item.id}
+                  className="py-4 first:pt-1 last:pb-1 flex items-center justify-between gap-4"
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 mt-0.5">
+                      {item.iconType === 'check' ? (
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                        </svg>
+                      ) : (
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+                        </svg>
+                      )}
+                    </div>
+
+                    <div>
+                      <p className="text-xs font-bold text-slate-800">{item.title}</p>
+                      <p className="text-xs text-slate-400 mt-0.5">{item.subtitle}</p>
+                    </div>
+                  </div>
+
+                  <span
+                    className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold shrink-0 ${item.badgeStyle}`}
+                  >
+                    {item.badge}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </div>
