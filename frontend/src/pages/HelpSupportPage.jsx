@@ -50,12 +50,26 @@ const FAQ_ITEMS = [
   },
 ]
 
+const TOPIC_OPTIONS = [
+  'General question',
+  'Stock request & approval workflow',
+  'Inventory & safety stock discrepancy',
+  'Demand forecasting & data import',
+  'Account & role permissions',
+]
+
 export default function HelpSupportPage() {
   const navigate = useNavigate()
   const faqSectionRef = useRef(null)
 
   const [searchQuery, setSearchQuery] = useState('')
   const [openFaqId, setOpenFaqId] = useState(null)
+
+  const [inlineForm, setInlineForm] = useState({
+    topic: 'General question',
+    subject: '',
+    details: '',
+  })
 
   const filteredFaqs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -74,6 +88,11 @@ export default function HelpSupportPage() {
   const handleUnderstandStatuses = () => {
     setOpenFaqId('user-roles')
     faqSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  const handleInlineSubmit = (e) => {
+    e.preventDefault()
+    setInlineForm({ topic: 'General question', subject: '', details: '' })
   }
 
   return (
@@ -257,6 +276,92 @@ export default function HelpSupportPage() {
             })}
           </div>
         )}
+      </div>
+
+      {/* BOTTOM 2-COLUMN GRID: BLOCK 4 (INLINE FORM) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        <div className="lg:col-span-6 bg-white p-6 rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">
+              Submit a support request
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5 mb-5">
+              This form creates a local confirmation only
+            </p>
+
+            <form onSubmit={handleInlineSubmit} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="inline-topic"
+                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                >
+                  Topic
+                </label>
+                <select
+                  id="inline-topic"
+                  value={inlineForm.topic}
+                  onChange={(e) =>
+                    setInlineForm((prev) => ({ ...prev, topic: e.target.value }))
+                  }
+                  className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-lg text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                >
+                  {TOPIC_OPTIONS.map((topic) => (
+                    <option key={topic} value={topic}>
+                      {topic}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="inline-subject"
+                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                >
+                  Subject
+                </label>
+                <input
+                  id="inline-subject"
+                  type="text"
+                  required
+                  value={inlineForm.subject}
+                  onChange={(e) =>
+                    setInlineForm((prev) => ({ ...prev, subject: e.target.value }))
+                  }
+                  placeholder="Briefly describe the issue"
+                  className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-lg text-xs text-slate-700 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="inline-details"
+                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                >
+                  Details
+                </label>
+                <textarea
+                  id="inline-details"
+                  rows={4}
+                  required
+                  value={inlineForm.details}
+                  onChange={(e) =>
+                    setInlineForm((prev) => ({ ...prev, details: e.target.value }))
+                  }
+                  placeholder="What were you trying to do? What happened?"
+                  className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-lg text-xs text-slate-700 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="w-full bg-[#2563eb] hover:bg-blue-700 text-white py-2.5 px-4 rounded-lg text-xs font-semibold transition-colors shadow-sm cursor-pointer"
+              >
+                Submit request
+              </button>
+            </form>
+          </div>
+        </div>
       </div>
     </div>
   )
