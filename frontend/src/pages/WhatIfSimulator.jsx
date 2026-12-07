@@ -235,11 +235,12 @@ export default function WhatIfSimulator() {
 
         <button
           type="button"
-          onClick={exportResults}
-          className="px-5 py-2.5 border border-slate-200 rounded-lg bg-white hover:bg-slate-50 font-medium cursor-pointer"
+           onClick={exportResults}
+          className="bg-[#1677ff] hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-xs font-semibold transition-colors shadow-sm cursor-pointer"
         >
-          Export results
+          Export Results
         </button>
+
       </div>
 
       {/* SCENARIO CONFIGURATION */}
@@ -293,7 +294,7 @@ export default function WhatIfSimulator() {
                       ? 'bg-[#1677ff] border-[#1677ff] text-white'
                       : 'bg-white border-slate-200 text-[#172b4d] hover:bg-blue-50'
                   }`}
-                >
+                 >
                   {item}
                 </button>
               ))}
