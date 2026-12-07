@@ -219,12 +219,12 @@ export default function WhatIfSimulator() {
     `${value >= 0 ? '+' : ''}${numberFormat.format(Math.round(value))} ${unit}`
 
   return (
-    <div className="w-full text-[#172b4d]">
+    <div className="w-full space-y-7 text-[#172b4d]">
 
       {/* PAGE HEADER */}
-      <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold">
+          <h1 className="text-3xl font-extrabold text-[#0f172a]">
             What-If Scenario Simulator
           </h1>
 
@@ -235,34 +235,45 @@ export default function WhatIfSimulator() {
 
         <button
           type="button"
-           onClick={exportResults}
-          className="bg-[#1677ff] hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-xs font-semibold transition-colors shadow-sm cursor-pointer"
+          onClick={exportResults}
+          className="bg-[#1677ff] hover:bg-[#0958d9] text-white px-4 py-2 rounded-lg text-xs font-semibold transition-colors shadow-sm cursor-pointer"
         >
-          Export Results
+          Export results
         </button>
-
       </div>
 
       {/* SCENARIO CONFIGURATION */}
-      <section className="bg-white border border-[#e5eaf2] rounded-xl p-6 mb-5">
-        <h2 className="text-base font-bold">Configure Your Scenario</h2>
-
-        <p className="text-xs text-slate-500 mt-1">
-          Choose products and adjust the conditions you want to test.
-        </p>
-
-        <div className="grid grid-cols-1 lg:grid-cols-[240px_1fr] gap-6 mt-6">
-
-          {/* PRODUCT SELECTOR */}
+      <section className="bg-white border border-gray-200 rounded-2xl p-6 sm:p-7 shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
-            <label className="block text-xs font-semibold text-slate-500 mb-2">
+            <h2 className="text-base font-bold text-slate-900">
+              Configure Your Scenario
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Choose products and adjust the conditions you want to test.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={resetScenario}
+            className="self-start sm:self-auto border border-gray-200 rounded-lg px-3.5 py-2 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-600 transition-colors cursor-pointer"
+          >
+            Reset scenario
+          </button>
+        </div>
+
+        {/* ROW 1: PRODUCT SCOPE & SIMULATION PERIOD */}
+        <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-6 mt-6">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-2">
               Products
             </label>
 
             <select
               value={selectedProduct}
               onChange={(e) => setSelectedProduct(e.target.value)}
-              className="w-full border border-slate-200 rounded-lg px-3 py-3 bg-white text-sm"
+              className="w-full border border-gray-200 rounded-lg px-3.5 py-2.5 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#1677ff] cursor-pointer"
             >
               <option value="all">
                 All products · {PRODUCTS.length} SKUs
@@ -276,42 +287,43 @@ export default function WhatIfSimulator() {
             </select>
           </div>
 
-          {/* SIMULATION PERIOD */}
           <div>
-            <label className="block text-xs font-semibold text-slate-500 mb-2">
+            <label className="block text-xs font-semibold text-slate-600 mb-2">
               Simulation period
             </label>
 
-            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+            <div className="inline-flex flex-wrap gap-1.5 bg-slate-50 p-1 rounded-xl border border-gray-200">
               {Object.keys(PERIODS).map((item) => (
                 <button
                   key={item}
                   type="button"
                   onClick={() => setPeriod(item)}
                   aria-pressed={period === item}
-                  className={`py-3 px-2 text-xs font-semibold rounded-lg border cursor-pointer transition-colors ${
+                  className={`py-2 px-4 text-xs font-semibold rounded-lg cursor-pointer transition-colors ${
                     period === item
-                      ? 'bg-[#1677ff] border-[#1677ff] text-white'
-                      : 'bg-white border-slate-200 text-[#172b4d] hover:bg-blue-50'
+                      ? 'bg-[#1677ff] text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-white hover:text-slate-900'
                   }`}
-                 >
+                >
                   {item}
                 </button>
               ))}
             </div>
 
-            <p className="text-xs text-slate-400 mt-2">
+            <p className="text-[11px] text-slate-400 mt-2">
               Showing expected demand over {PERIODS[period]} days.
             </p>
           </div>
         </div>
 
-        {/* SLIDERS AND SERVICE LEVEL */}
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[1fr_1fr_230px] gap-7 mt-8">
+        {/* SUBTLE DIVIDER */}
+        <div className="border-t border-gray-100 my-6" />
 
+        {/* ROW 2: ADJUSTABLE PARAMETERS */}
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[1fr_1fr_220px] gap-8 items-start">
           <div>
             <div className="flex justify-between items-center mb-3">
-              <label className="text-xs font-semibold">
+              <label className="text-xs font-semibold text-slate-700">
                 Expected demand change
               </label>
               <span className="text-sm text-[#1677ff] font-bold">
@@ -330,19 +342,19 @@ export default function WhatIfSimulator() {
               aria-label="Expected demand change"
             />
 
-            <div className="flex justify-between text-[11px] text-slate-400 mt-1">
+            <div className="flex justify-between text-[11px] text-slate-400 mt-1.5">
               <span>-50%</span>
               <span>+100%</span>
             </div>
 
-            <p className="text-xs text-slate-500 mt-2">
+            <p className="text-xs text-slate-500 mt-2.5">
               {Math.abs(demandChange)}% {demandChange < 0 ? 'less' : 'more'} demand than current levels.
             </p>
           </div>
 
           <div>
             <div className="flex justify-between items-center mb-3">
-              <label className="text-xs font-semibold">
+              <label className="text-xs font-semibold text-slate-700">
                 Supplier lead-time change
               </label>
               <span className="text-sm text-[#1677ff] font-bold">
@@ -361,45 +373,41 @@ export default function WhatIfSimulator() {
               aria-label="Supplier lead-time change"
             />
 
-            <div className="flex justify-between text-[11px] text-slate-400 mt-1">
+            <div className="flex justify-between text-[11px] text-slate-400 mt-1.5">
               <span>-5 days</span>
               <span>+10 days</span>
             </div>
 
-            <p className="text-xs text-slate-500 mt-2">
+            <p className="text-xs text-slate-500 mt-2.5">
               Applied to each product's current supplier lead time.
             </p>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold mb-3">
+            <label className="block text-xs font-semibold text-slate-700 mb-3">
               Target service level
             </label>
 
             <select
               value={serviceLevel}
               onChange={(e) => setServiceLevel(Number(e.target.value))}
-              className="border border-slate-200 rounded-lg px-4 py-3 bg-white w-full text-sm font-medium"
+              className="border border-gray-200 rounded-lg px-3.5 py-2.5 bg-white w-full text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#1677ff] cursor-pointer"
             >
               <option value={90}>90%</option>
               <option value={95}>95%</option>
               <option value={99}>99%</option>
             </select>
 
-            <button
-              type="button"
-              onClick={resetScenario}
-              className="border border-slate-200 rounded-lg px-5 py-2.5 mt-3 bg-white hover:bg-slate-50 text-xs font-semibold cursor-pointer"
-            >
-              Reset scenario
-            </button>
+            <p className="text-[11px] text-slate-400 mt-2.5">
+              Higher percentages increase buffer stock.
+            </p>
           </div>
         </div>
       </section>
 
       {/* SCENARIO RESULTS */}
-      <section className="bg-white border border-[#e5eaf2] rounded-xl p-6 mb-5">
-        <h2 className="text-base font-bold">What Would Happen ?</h2>
+      <section className="bg-white border border-gray-200 rounded-2xl p-6 sm:p-7 shadow-sm">
+        <h2 className="text-base font-bold text-slate-900">What Would Happen?</h2>
 
         <p className="text-xs text-slate-500 mt-1">
           {selectedProduct === 'all'
@@ -410,15 +418,15 @@ export default function WhatIfSimulator() {
           {' · '}Delivery {formatSigned(leadTimeChange)} days
         </p>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-5">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mt-6">
 
           {/* DEMAND */}
-          <div className="rounded-xl bg-[#f5f7fb] p-5">
-            <p className="text-xs text-slate-500">
+          <div className="rounded-xl bg-[#f8fafc] border border-slate-100 p-5">
+            <p className="text-xs font-medium text-slate-500">
               Expected {period.toLowerCase()} demand
             </p>
 
-            <h3 className="text-2xl font-bold mt-2">
+            <h3 className="text-2xl font-extrabold text-slate-900 mt-2">
               {numberFormat.format(Math.round(scenario.expectedDemand))} units
             </h3>
 
@@ -428,12 +436,12 @@ export default function WhatIfSimulator() {
           </div>
 
           {/* SAFETY STOCK */}
-          <div className="rounded-xl bg-[#f5f7fb] p-5">
-            <p className="text-xs text-slate-500">
+          <div className="rounded-xl bg-[#f8fafc] border border-slate-100 p-5">
+            <p className="text-xs font-medium text-slate-500">
               Recommended safety stock
             </p>
 
-            <h3 className="text-2xl font-bold mt-2">
+            <h3 className="text-2xl font-extrabold text-slate-900 mt-2">
               {numberFormat.format(scenario.safetyStock)} units
             </h3>
 
@@ -443,12 +451,12 @@ export default function WhatIfSimulator() {
           </div>
 
           {/* REORDER COUNT */}
-          <div className="rounded-xl bg-[#f5f7fb] p-5">
-            <p className="text-xs text-slate-500">
+          <div className="rounded-xl bg-[#f8fafc] border border-slate-100 p-5">
+            <p className="text-xs font-medium text-slate-500">
               Products to reorder
             </p>
 
-            <h3 className="text-2xl font-bold mt-2">
+            <h3 className="text-2xl font-extrabold text-slate-900 mt-2">
               {scenario.reorderCount} {scenario.reorderCount === 1 ? 'product' : 'products'}
             </h3>
 
@@ -462,51 +470,49 @@ export default function WhatIfSimulator() {
       </section>
 
       {/* PRODUCT RECOMMENDATIONS */}
-      <section className="bg-white border border-[#e5eaf2] rounded-xl p-6">
-        <h2 className="text-base font-bold">Product Recommendations</h2>
+      <section className="bg-white border border-gray-200 rounded-2xl p-6 sm:p-7 shadow-sm">
+        <h2 className="text-base font-bold text-slate-900">Product Recommendations</h2>
 
         <p className="text-xs text-slate-500 mt-1">
           The reorder point is the stock level that triggers a new order.
         </p>
 
-        <div className="overflow-x-auto mt-5">
+        <div className="overflow-x-auto mt-6">
           <table className="w-full text-left text-xs border-collapse min-w-[650px]">
-            <thead className="bg-[#f5f7fb] text-slate-500 uppercase text-[10px]">
+            <thead className="bg-[#f8fafc] text-slate-500 uppercase text-[10px] border-b border-gray-100">
               <tr>
-                <th className="px-4 py-3">Product</th>
-                <th className="px-4 py-3">Available now</th>
-                <th className="px-4 py-3">Reorder at</th>
-                <th className="px-4 py-3">Suggested action</th>
+                <th className="px-4 py-3.5">Product</th>
+                <th className="px-4 py-3.5">Available now</th>
+                <th className="px-4 py-3.5">Reorder at</th>
+                <th className="px-4 py-3.5">Suggested action</th>
               </tr>
             </thead>
 
-            <tbody>
-              {scenario.rows.map((product, index) => (
+            <tbody className="divide-y divide-gray-100">
+              {scenario.rows.map((product) => (
                 <tr
                   key={product.id}
-                  className={
-                    index % 2 === 0 ? 'bg-white' : 'bg-[#f7f9fc]'
-                  }
+                  className="bg-white hover:bg-slate-50/70 transition-colors"
                 >
-                  <td className="px-4 py-4 font-medium">
+                  <td className="px-4 py-4 font-semibold text-slate-800">
                     {product.name}
                   </td>
 
-                  <td className="px-4 py-4">
+                  <td className="px-4 py-4 text-slate-600">
                     {numberFormat.format(product.stock)} units
                   </td>
 
-                  <td className="px-4 py-4">
+                  <td className="px-4 py-4 text-slate-600">
                     {numberFormat.format(product.reorderPoint)} units
                   </td>
 
                   <td className="px-4 py-4">
                     <span
-                      className={
+                      className={`inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-semibold ${
                         product.needsReorder
-                          ? 'text-amber-600 font-semibold'
-                          : 'text-emerald-600 font-semibold'
-                      }
+                          ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                          : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                      }`}
                     >
                       {product.needsReorder
                         ? 'Review reorder'
@@ -521,7 +527,7 @@ export default function WhatIfSimulator() {
       </section>
 
       {/* REPLENISHMENT SUMMARY */}
-      <div className="bg-[#e8f1ff] text-[#175cd3] text-sm px-5 py-4 rounded-lg mt-4">
+      <div className="bg-[#e8f1ff] text-[#1677ff] text-xs font-medium px-5 py-4 rounded-xl">
         {scenario.reorderCount} of {scenario.rows.length}{' '}
         {scenario.rows.length === 1 ? 'product' : 'products'}{' '}
         {scenario.reorderCount === 1 ? 'needs' : 'need'} replenishment review
