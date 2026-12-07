@@ -224,10 +224,6 @@ export default function WhatIfSimulator() {
       {/* PAGE HEADER */}
       <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
         <div>
-          <p className="text-[10px] font-bold tracking-widest uppercase text-slate-400 mb-2">
-            Analytics & Intelligence
-          </p>
-
           <h1 className="text-2xl font-bold">
             What-If Scenario Simulator
           </h1>
@@ -248,7 +244,7 @@ export default function WhatIfSimulator() {
 
       {/* SCENARIO CONFIGURATION */}
       <section className="bg-white border border-[#e5eaf2] rounded-xl p-6 mb-5">
-        <h2 className="text-base font-bold">1. Configure your scenario</h2>
+        <h2 className="text-base font-bold">Configure Your Scenario</h2>
 
         <p className="text-xs text-slate-500 mt-1">
           Choose products and adjust the conditions you want to test.
@@ -402,7 +398,7 @@ export default function WhatIfSimulator() {
 
       {/* SCENARIO RESULTS */}
       <section className="bg-white border border-[#e5eaf2] rounded-xl p-6 mb-5">
-        <h2 className="text-base font-bold">2. What would happen?</h2>
+        <h2 className="text-base font-bold">What Would Happen ?</h2>
 
         <p className="text-xs text-slate-500 mt-1">
           {selectedProduct === 'all'
@@ -466,7 +462,7 @@ export default function WhatIfSimulator() {
 
       {/* PRODUCT RECOMMENDATIONS */}
       <section className="bg-white border border-[#e5eaf2] rounded-xl p-6">
-        <h2 className="text-base font-bold">3. Product recommendations</h2>
+        <h2 className="text-base font-bold">Product Recommendations</h2>
 
         <p className="text-xs text-slate-500 mt-1">
           The reorder point is the stock level that triggers a new order.
@@ -530,11 +526,6 @@ export default function WhatIfSimulator() {
         {scenario.reorderCount === 1 ? 'needs' : 'need'} replenishment review
         under this scenario.
       </div>
-
-      <p className="text-xs text-slate-400 mt-4">
-        Demo simulation using sample product data. Recommendations are hypothetical
-        and do not update real inventory or purchase orders.
-      </p>
     </div>
   )
 }
