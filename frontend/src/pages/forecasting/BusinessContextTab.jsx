@@ -5,7 +5,6 @@ import Modal from '../../components/Modal'
 import StatCard from '../../components/StatCard'
 import Table from '../../components/Table'
 import { eventTypes } from '../../data/forecastData'
-import { knownProducts } from '../../data/importData'
 
 const emptyForm = {
   name: '',
@@ -49,20 +48,29 @@ const getEventStatus = (event) => {
 
   if (today < start) return 'Upcoming'
   if (today > end) return 'Completed'
+
   return 'Active'
 }
 
-const getProductName = (id) => {
-  if (!id || id === 'ALL') return 'All products'
-
-  return knownProducts.find((product) => product.id === id)?.name ?? id
-}
-
-export default function BusinessContextTab({ events, onAdd, onRemove }) {
+export default function BusinessContextTab({
+  events,
+  onAdd,
+  onRemove,
+  products = [],
+}) {
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState(emptyForm)
   const [error, setError] = useState('')
   const [filter, setFilter] = useState('All')
+
+  const getProductName = (id) => {
+    if (!id || id === 'ALL') return 'All products'
+
+    return (
+      products.find((product) => product.product_id === id)
+        ?.product_name ?? id
+    )
+  }
 
   const update = (field) => (event) => {
     setForm((current) => ({
@@ -80,7 +88,12 @@ export default function BusinessContextTab({ events, onAdd, onRemove }) {
   const handleSubmit = (event) => {
     event.preventDefault()
 
-    if (!form.name.trim() || !form.startDate || !form.endDate || form.impact === '') {
+    if (
+      !form.name.trim() ||
+      !form.startDate ||
+      !form.endDate ||
+      form.impact === ''
+    ) {
       setError('Please complete all required fields.')
       return
     }
@@ -184,8 +197,15 @@ export default function BusinessContextTab({ events, onAdd, onRemove }) {
         const value = Number(event.impact)
 
         return (
-          <span className={value >= 0 ? 'font-semibold text-[#16865b]' : 'font-semibold text-[#d14b4b]'}>
-            {value > 0 ? '+' : ''}{value}%
+          <span
+            className={
+              value >= 0
+                ? 'font-semibold text-[#16865b]'
+                : 'font-semibold text-[#d14b4b]'
+            }
+          >
+            {value > 0 ? '+' : ''}
+            {value}%
           </span>
         )
       },
@@ -203,7 +223,9 @@ export default function BusinessContextTab({ events, onAdd, onRemove }) {
         }
 
         return (
-          <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${styles[status]}`}>
+          <span
+            className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${styles[status]}`}
+          >
             {status}
           </span>
         )
@@ -261,19 +283,21 @@ export default function BusinessContextTab({ events, onAdd, onRemove }) {
         }
       >
         <div className="mb-4 flex flex-wrap gap-2">
-          {['All', 'Active', 'Upcoming', 'Completed', ...eventTypes].map((item) => (
-            <button
-              key={item}
-              onClick={() => setFilter(item)}
-              className={`rounded-full border px-3 py-1.5 text-[11px] font-semibold ${
-                filter === item
-                  ? 'border-[#1677ff] bg-[#eaf2ff] text-[#1677ff]'
-                  : 'border-[#e5eaf2] bg-white text-[#718096]'
-              }`}
-            >
-              {item}
-            </button>
-          ))}
+          {['All', 'Active', 'Upcoming', 'Completed', ...eventTypes].map(
+            (item) => (
+              <button
+                key={item}
+                onClick={() => setFilter(item)}
+                className={`rounded-full border px-3 py-1.5 text-[11px] font-semibold ${
+                  filter === item
+                    ? 'border-[#1677ff] bg-[#eaf2ff] text-[#1677ff]'
+                    : 'border-[#e5eaf2] bg-white text-[#718096]'
+                }`}
+              >
+                {item}
+              </button>
+            ),
+          )}
         </div>
 
         {filteredEvents.length === 0 ? (
@@ -293,19 +317,23 @@ export default function BusinessContextTab({ events, onAdd, onRemove }) {
           {[
             {
               title: 'Promotions',
-              description: 'Discounts and special offers that may increase demand.',
+              description:
+                'Discounts and special offers that may increase demand.',
             },
             {
               title: 'Holidays',
-              description: 'Public holidays and religious celebrations that change buying patterns.',
+              description:
+                'Public holidays and religious celebrations that change buying patterns.',
             },
             {
               title: 'Seasonal events',
-              description: 'Recurring seasonal patterns such as year-end demand.',
+              description:
+                'Recurring seasonal patterns such as year-end demand.',
             },
             {
               title: 'Marketing campaigns',
-              description: 'Campaigns that may influence customer awareness and sales.',
+              description:
+                'Campaigns that may influence customer awareness and sales.',
             },
           ].map((item) => (
             <div
@@ -330,13 +358,21 @@ export default function BusinessContextTab({ events, onAdd, onRemove }) {
               <button onClick={closeForm} className={secondaryButton}>
                 Cancel
               </button>
-              <button onClick={handleSubmit} className={buttonClass}>
+              <button
+                type="submit"
+                form="business-event-form"
+                className={buttonClass}
+              >
                 Save event
               </button>
             </>
           }
         >
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form
+            id="business-event-form"
+            onSubmit={handleSubmit}
+            className="space-y-4"
+          >
             <label className={labelClass}>
               Event name *
               <input
@@ -356,7 +392,9 @@ export default function BusinessContextTab({ events, onAdd, onRemove }) {
                 onChange={update('type')}
               >
                 {eventTypes.map((type) => (
-                  <option key={type} value={type}>{type}</option>
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
                 ))}
               </select>
             </label>
@@ -397,7 +435,8 @@ export default function BusinessContextTab({ events, onAdd, onRemove }) {
                 placeholder="e.g. 15 or -10"
               />
               <span className="mt-1 block text-[10px] font-normal text-[#8794a6]">
-                Positive values indicate expected growth; negative values indicate a decline.
+                Positive values indicate expected growth; negative values
+                indicate a decline.
               </span>
             </label>
 
@@ -409,9 +448,13 @@ export default function BusinessContextTab({ events, onAdd, onRemove }) {
                 onChange={update('productId')}
               >
                 <option value="ALL">All products</option>
-                {knownProducts.map((product) => (
-                  <option key={product.id} value={product.id}>
-                    {product.id} — {product.name}
+
+                {products.map((product) => (
+                  <option
+                    key={product.product_id}
+                    value={product.product_id}
+                  >
+                    {product.product_id} — {product.product_name}
                   </option>
                 ))}
               </select>

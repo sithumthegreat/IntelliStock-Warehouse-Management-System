@@ -1,226 +1,163 @@
-
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Badge from '../components/Badge'
 import Card from '../components/Card'
 import StatCard from '../components/StatCard'
 import Table from '../components/Table'
-import {
-  BASE_RECORDS,
-  TEMPLATE_CSV,
-  initialHistory,
-  initialSales,
-  knownProducts,
-} from '../data/importData'
-import usePersistentState from '../hooks/usePersistentState'
-import { parseSalesCsv, parseSalesExcel } from '../utils/salesCsv'
+import { useForecast } from '../context/ForecastContext'
+import { TEMPLATE_CSV, exampleRows } from '../data/importData'
+import { getSalesSummary, importSales, listImports, listProducts } from '../services/forecastApi'
+import { parseSalesCsv } from '../utils/salesCsv'
 
-const knownIds = knownProducts.map((product) => product.id)
-const templateHref =
-  'data:text/csv;charset=utf-8,' + encodeURIComponent(TEMPLATE_CSV)
-
-const nameOf = (id) =>
-  knownProducts.find((product) => product.id === id)?.name ?? id
-
-const money = (value) => `Rs. ${Number(value).toLocaleString()}`
-
-const statusTone = {
-  Completed: 'green',
-  'Completed with errors': 'amber',
-}
+const templateHref = 'data:text/csv;charset=utf-8,' + encodeURIComponent(TEMPLATE_CSV)
+const money = (n) => `Rs. ${Number(n).toLocaleString()}`
+const dateText = (value) =>
+  new Date(value).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+const statusLabel = (s) => s.charAt(0) + s.slice(1).toLowerCase().replaceAll('_', ' ')
+const statusTone = { COMPLETED: 'green', COMPLETED_WITH_ERRORS: 'amber', FAILED: 'red' }
 
 const formatSize = (bytes) =>
-  bytes < 1024
-    ? `${bytes} B`
-    : bytes < 1024 * 1024
-      ? `${(bytes / 1024).toFixed(1)} KB`
-      : `${(bytes / 1024 / 1024).toFixed(1)} MB`
+  bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`
 
-const fileStatus = (file) => {
-  if (file.reading) return { tone: 'blue', text: 'Reading…' }
-  if (!file.rows.length) return { tone: 'red', text: 'Cannot import' }
-  if (file.errors.length) return { tone: 'amber', text: 'Ready, with errors' }
+// One badge that sums up the state of the chosen file
+const fileStatus = (f) => {
+  if (f.reading) return { tone: 'blue', text: 'Reading…' }
+  if (f.rows.length === 0) return { tone: 'red', text: 'Cannot import' }
+  if (f.errors.length > 0) return { tone: 'amber', text: 'Ready, with errors' }
   return { tone: 'green', text: 'Ready to import' }
 }
 
 const primaryBtn =
   'cursor-pointer rounded-lg bg-[#1677ff] px-4 py-2.5 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-40'
-
 const altBtn =
-  'cursor-pointer rounded-lg border border-[#e5eaf2] bg-white px-4 py-2.5 text-xs font-bold hover:bg-[#f3f6fb]'
-
-const linkBtn =
-  'cursor-pointer font-bold text-[#1677ff] hover:underline'
-
-const rowColumns = [
-  { header: 'Date', cell: (row) => row.date },
-  {
-    header: 'Product',
-    cell: (row) => `${row.product} · ${nameOf(row.product)}`,
-  },
-  { header: 'Quantity', cell: (row) => row.quantity },
-  { header: 'Unit price', cell: (row) => money(row.price) },
-  {
-    header: 'Validation',
-    cell: () => <Badge tone="green">Valid</Badge>,
-  },
-]
+  'cursor-pointer rounded-lg border border-[#e5eaf2] bg-white px-4 py-2.5 text-xs font-bold hover:bg-[#f3f6fb] disabled:cursor-not-allowed disabled:opacity-40'
 
 export default function ImportCenter() {
-  const [sales, setSales] = usePersistentState('is_sales', initialSales)
-  const [history, setHistory] = usePersistentState(
-    'is_import_history',
-    initialHistory
-  )
-
-  const [file, setFile] = useState(null)
-  const [excluded, setExcluded] = useState([])
+  const { run: runForecast } = useForecast()
+  const [products, setProducts] = useState([])
+  const [summary, setSummary] = useState(null)
+  const [history, setHistory] = useState([])
+  const [loadError, setLoadError] = useState('')
+  const [file, setFile] = useState(null) // { name, size, content, rows, errors, warnings, total }
+  const [excluded, setExcluded] = useState([]) // line numbers the user chose to leave out
   const [dragging, setDragging] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const [forecastAfter, setForecastAfter] = useState(true)
+  const [notice, setNotice] = useState(null) // { tone: 'success' | 'error', text }
   const inputRef = useRef(null)
+
+  const knownIds = products.map((p) => p.product_id)
+  const nameOf = (id) => products.find((p) => p.product_id === id)?.product_name ?? id
+
+  const refresh = useCallback(async () => {
+    try {
+      const [productList, salesSummary, imports] = await Promise.all([listProducts(), getSalesSummary(), listImports()])
+      setProducts(productList)
+      setSummary(salesSummary)
+      setHistory(imports)
+      setLoadError('')
+    } catch (problem) {
+      setLoadError(problem.message)
+    }
+  }, [])
+
+  useEffect(() => {
+    refresh()
+  }, [refresh])
 
   const clearFile = () => {
     setFile(null)
     setExcluded([])
   }
 
-  const readFile = async (selectedFile) => {
-    if (!selectedFile) return
-
+  const readFile = async (f) => {
+    if (!f) return
+    setNotice(null)
     setExcluded([])
-
-    const info = {
-      name: selectedFile.name,
-      size: selectedFile.size,
-      rows: [],
-      errors: [],
-      warnings: [],
-      total: 0,
-      reading: true,
+    if (products.length === 0) {
+      setNotice({ tone: 'error', text: 'Cannot check product IDs because the forecasting service is not reachable.' })
+      return
     }
+    const info = { name: f.name, size: f.size, content: '', rows: [], errors: [], warnings: [], total: 0 }
+    setFile({ ...info, reading: true }) // show the file card straight away
 
-    setFile(info)
+    if (!/\.csv$/i.test(f.name)) {
+      setFile({
+        ...info,
+        errors: [{ line: '–', field: 'file', issue: 'Only .csv files are supported here. In Excel, use Save As > CSV.' }],
+      })
+      return
+    }
+    const content = await f.text()
+    setFile({ ...info, content, ...parseSalesCsv(content, knownIds) })
+  }
 
-    const extension = selectedFile.name.split('.').pop().toLowerCase()
+  const importable = file ? file.rows.filter((r) => !excluded.includes(r.line)) : []
 
+  const setExclusion = (line, exclude) =>
+    setExcluded(exclude ? [...new Set([...excluded, line])] : excluded.filter((l) => l !== line))
+
+  const commit = async () => {
+    setImporting(true)
+    setNotice(null)
     try {
-      let result
-
-      if (extension === 'csv') {
-        result = parseSalesCsv(await selectedFile.text(), knownIds)
-      } else if (['xlsx', 'xls'].includes(extension)) {
-        result = await parseSalesExcel(selectedFile, knownIds)
-      } else {
-        throw new Error('Unsupported file type. Please upload CSV or Excel.')
-      }
-
-      setFile({
-        ...info,
-        ...result,
-        reading: false,
+      const done = await importSales({ fileName: file.name, content: file.content, excludeLines: excluded })
+      const skipped = done.partial_week_skipped ? ` The unfinished week of ${dateText(done.partial_week_skipped)} was left out.` : ''
+      const already = done.weeks_already_there ? ` ${done.weeks_already_there} product-weeks were already in the database.` : ''
+      setNotice({
+        tone: 'success',
+        text: `Added ${done.rows_added} weekly records (${dateText(done.first_week)} to ${dateText(done.last_week)}).${already}${skipped}${forecastAfter ? ' A new forecast is running.' : ''}`,
       })
-    } catch (error) {
-      setFile({
-        ...info,
-        reading: false,
-        errors: [
-          {
-            line: '–',
-            field: 'file',
-            issue: error.message || 'Unable to read this file.',
-          },
-        ],
-      })
+      clearFile()
+      await refresh()
+      if (forecastAfter) runForecast(3) // keeps running even if you move to another page
+    } catch (problem) {
+      setNotice({ tone: 'error', text: problem.message })
+    } finally {
+      setImporting(false)
     }
   }
 
-  const importable = file
-    ? file.rows.filter((row) => !excluded.includes(row.line))
-    : []
-
-  const setExclusion = (line, exclude) => {
-    setExcluded((current) =>
-      exclude
-        ? [...new Set([...current, line])]
-        : current.filter((item) => item !== line)
-    )
-  }
-
-  const commit = () => {
-    if (!file || !importable.length) return
-
-    const stamp = Date.now()
-
-    setSales((current) => [
-      ...importable.map((row, index) => ({
-        id: `${stamp}-${index}`,
-        date: row.date,
-        product: row.product,
-        quantity: row.quantity,
-        price: row.price,
-      })),
-      ...current,
-    ])
-
-    setHistory((current) => [
-      {
-        id: String(stamp),
-        file: file.name,
-        date: new Date().toLocaleDateString('en-GB', {
-          day: '2-digit',
-          month: 'short',
-          year: 'numeric',
-        }),
-        records: importable.length,
-        status:
-          file.errors.length || excluded.length
-            ? 'Completed with errors'
-            : 'Completed',
-      },
-      ...current,
-    ])
-
-    clearFile()
-  }
-
-  const removeRecord = (id) => {
-    setSales((current) => current.filter((record) => record.id !== id))
-  }
+  const rowColumns = [
+    { header: 'Date', cell: (r) => r.date },
+    { header: 'Product', cell: (r) => `${r.product} · ${nameOf(r.product)}` },
+    { header: 'Quantity', cell: (r) => r.quantity },
+    { header: 'Unit price', cell: (r) => money(r.price) },
+    { header: 'Validation', cell: () => <Badge tone="green">Valid</Badge> },
+  ]
 
   const errorColumns = [
-    { header: 'Row', cell: (error) => error.line },
-    { header: 'Field', cell: (error) => error.field },
+    { header: 'Row', cell: (e) => e.line },
+    { header: 'Field', cell: (e) => e.field },
     {
       header: 'Issue',
-      cell: (error) => (
+      cell: (e) => (
         <span className="flex items-center gap-2">
-          <Badge tone="red">Error</Badge> {error.issue}
+          <Badge tone="red">Error</Badge> {e.issue}
         </span>
       ),
     },
   ]
 
-  const rowOf = (line) => file?.rows.find((row) => row.line === line)
-
+  const rowOf = (line) => file.rows.find((r) => r.line === line)
   const warningColumns = [
-    { header: 'Row', cell: (warning) => warning.line },
-    { header: 'Date', cell: (warning) => rowOf(warning.line)?.date },
-    { header: 'Product', cell: (warning) => rowOf(warning.line)?.product },
-    { header: 'Qty', cell: (warning) => rowOf(warning.line)?.quantity },
+    { header: 'Row', cell: (w) => w.line },
+    { header: 'Date', cell: (w) => rowOf(w.line)?.date },
+    { header: 'Product', cell: (w) => rowOf(w.line)?.product },
+    { header: 'Qty', cell: (w) => rowOf(w.line)?.quantity },
     {
       header: 'Issue',
-      cell: (warning) => (
+      cell: (w) => (
         <span className="flex items-center gap-2">
-          <Badge tone="amber">Review</Badge> {warning.issue}
+          <Badge tone="amber">Review</Badge> {w.issue}
         </span>
       ),
     },
     {
       header: 'Action',
-      cell: (warning) => (
+      cell: (w) => (
         <select
-          value={excluded.includes(warning.line) ? 'Exclude' : 'Keep'}
-          onChange={(event) =>
-            setExclusion(warning.line, event.target.value === 'Exclude')
-          }
+          value={excluded.includes(w.line) ? 'Exclude' : 'Keep'}
+          onChange={(e) => setExclusion(w.line, e.target.value === 'Exclude')}
           className="rounded-lg border border-[#e5eaf2] bg-white px-2 py-1.5 text-xs"
         >
           <option>Keep</option>
@@ -230,53 +167,31 @@ export default function ImportCenter() {
     },
   ]
 
-  const salesColumns = [
-    { header: 'Date', cell: (row) => row.date },
-    {
-      header: 'Product',
-      cell: (row) => `${row.product} · ${nameOf(row.product)}`,
-    },
-    { header: 'Quantity', cell: (row) => row.quantity },
-    { header: 'Unit price', cell: (row) => money(row.price) },
-    {
-      header: 'Action',
-      cell: (row) => (
-        <button
-          onClick={() => removeRecord(row.id)}
-          className={linkBtn}
-        >
-          Delete
-        </button>
-      ),
-    },
-  ]
-
   const historyColumns = [
-    { header: 'File name', cell: (item) => <b>{item.file}</b> },
-    { header: 'Date', cell: (item) => item.date },
-    {
-      header: 'Records',
-      cell: (item) => item.records.toLocaleString(),
-    },
+    { header: 'File name', cell: (h) => <b>{h.file_name}</b> },
+    { header: 'Date', cell: (h) => dateText(h.uploaded_at) },
+    { header: 'Rows saved', cell: (h) => `${h.successful_records} of ${h.total_records}` },
     {
       header: 'Status',
-      cell: (item) => (
-        <Badge tone={statusTone[item.status] ?? 'blue'}>
-          {item.status}
-        </Badge>
-      ),
+      cell: (h) => <Badge tone={statusTone[h.import_status] ?? 'blue'}>{statusLabel(h.import_status)}</Badge>,
     },
   ]
 
-  const previewRows = file ? importable : sales
+  const previewRows = file ? importable : exampleRows
 
   return (
     <div className="space-y-4">
+      {loadError && (
+        <p role="alert" className="rounded-lg bg-[#fdecec] p-3 text-xs font-semibold text-[#c53030]">
+          {loadError}
+        </p>
+      )}
+
       <div className="grid gap-4 md:grid-cols-3">
         <StatCard
           label="Records in system"
-          value={(BASE_RECORDS + sales.length).toLocaleString()}
-          note="Historical sales data"
+          value={summary ? summary.records.toLocaleString() : '…'}
+          note={summary ? `Weekly records · ${summary.products} products` : 'Loading'}
         />
         <StatCard
           label="Validation errors"
@@ -285,89 +200,72 @@ export default function ImportCenter() {
         />
         <StatCard
           label="Last import"
-          value={history[0]?.date ?? '—'}
-          note={history[0]?.file ?? 'No imports yet'}
+          value={history[0] ? dateText(history[0].uploaded_at) : '—'}
+          note={history[0]?.file_name ?? 'No imports yet'}
         />
       </div>
 
       <Card
         title="Import historical sales"
-        subtitle="Upload CSV or Excel files (date, product_id, quantity, price)"
+        subtitle="Upload a CSV file (columns: date, product_id, quantity, price). One row per product per week, or daily rows, which are added up into weeks."
       >
         <div
           role="button"
           tabIndex={0}
-          onClick={() => inputRef.current?.click()}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' || event.key === ' ') {
-              event.preventDefault()
-              inputRef.current?.click()
-            }
-          }}
-          onDragOver={(event) => {
-            event.preventDefault()
+          onClick={() => inputRef.current.click()}
+          onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && inputRef.current.click()}
+          onDragOver={(e) => {
+            e.preventDefault()
             setDragging(true)
           }}
           onDragLeave={() => setDragging(false)}
-          onDrop={(event) => {
-            event.preventDefault()
+          onDrop={(e) => {
+            e.preventDefault()
             setDragging(false)
-            readFile(event.dataTransfer.files[0])
+            readFile(e.dataTransfer.files[0])
           }}
           className={`cursor-pointer rounded-xl border border-dashed px-4 py-8 text-center ${
-            dragging
-              ? 'border-[#1677ff] bg-[#f1f7ff]'
-              : 'border-[#bcd1ef] bg-[#fafdff]'
+            dragging ? 'border-[#1677ff] bg-[#f1f7ff]' : 'border-[#bcd1ef] bg-[#fafdff]'
           }`}
         >
           <div className="text-3xl text-[#1677ff]">⇧</div>
           <b>Choose a sales file or drop it here</b>
           <p className="mt-1 text-[#718096]">
-            Supports CSV, XLSX and XLS ·{' '}
+            CSV is checked in your browser and again on the server ·{' '}
             <a
               href={templateHref}
               download="sales_template.csv"
-              onClick={(event) => event.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
               className="font-semibold text-[#1677ff]"
             >
-              Download CSV template
+              Download template
             </a>
           </p>
-
           <input
             ref={inputRef}
             type="file"
             accept=".csv,.xlsx,.xls"
             className="hidden"
-            onChange={(event) => {
-              readFile(event.target.files[0])
-              event.target.value = ''
+            onChange={(e) => {
+              readFile(e.target.files[0])
+              e.target.value = '' // lets you pick the same file again
             }}
           />
         </div>
 
         {file && (
           <div className="mt-4 flex items-center gap-3 rounded-[10px] border border-[#e5eaf2] bg-[#fafbfd] p-3.5">
-            <div className="grid size-10 shrink-0 place-items-center rounded-lg bg-[#eaf2ff] text-lg">
-              📄
-            </div>
-
+            <div className="grid size-10 shrink-0 place-items-center rounded-lg bg-[#eaf2ff] text-lg">📄</div>
             <div className="min-w-0 flex-1">
               <p className="truncate font-bold">{file.name}</p>
               <p className="mt-0.5 text-[11px] text-[#718096]">
                 {formatSize(file.size)} ·{' '}
                 {file.reading
                   ? 'Reading file…'
-                  : `${file.total} rows read · ${file.rows.length} valid · ${
-                      new Set(file.errors.map((error) => error.line)).size
-                    } with errors · ${file.warnings.length} warnings`}
+                  : `${file.total} rows read · ${file.rows.length} valid · ${new Set(file.errors.map((e) => e.line)).size} with errors · ${file.warnings.length} warnings`}
               </p>
             </div>
-
-            <Badge tone={fileStatus(file).tone}>
-              {fileStatus(file).text}
-            </Badge>
-
+            <Badge tone={fileStatus(file).tone}>{fileStatus(file).text}</Badge>
             <button
               onClick={clearFile}
               aria-label="Remove file"
@@ -378,82 +276,62 @@ export default function ImportCenter() {
           </div>
         )}
 
-        <div className="mt-4 flex justify-end gap-2">
-          <button
-            className={altBtn}
-            disabled={!file}
-            onClick={clearFile}
+        {notice && (
+          <p
+            role={notice.tone === 'error' ? 'alert' : 'status'}
+            className={`mt-4 rounded-lg p-3 text-xs font-semibold ${
+              notice.tone === 'error' ? 'bg-[#fdecec] text-[#c53030]' : 'bg-[#e9f8f1] text-[#13865d]'
+            }`}
           >
-            Clear
-          </button>
+            {notice.text}
+          </p>
+        )}
 
-          <button
-            className={primaryBtn}
-            disabled={!importable.length || file?.reading}
-            onClick={commit}
-          >
-            Import {importable.length} valid rows
-          </button>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold">
+            <input type="checkbox" checked={forecastAfter} onChange={(e) => setForecastAfter(e.target.checked)} />
+            Run a new forecast after importing
+          </label>
+          <div className="flex gap-2">
+            <button className={altBtn} disabled={!file || importing} onClick={clearFile}>
+              Clear
+            </button>
+            <button className={primaryBtn} disabled={!importable.length || importing} onClick={commit}>
+              {importing ? 'Importing…' : `Import ${importable.length} valid rows`}
+            </button>
+          </div>
         </div>
       </Card>
 
       {file?.errors.length > 0 && (
         <Card
           title="Validation errors"
-          subtitle={`Rows with errors cannot be imported${
-            file.errors.length > 15
-              ? ` (showing 15 of ${file.errors.length})`
-              : ''
-          }`}
+          subtitle={`Fix these rows before importing them${file.errors.length > 15 ? ` (showing 15 of ${file.errors.length})` : ''}`}
         >
           <Table columns={errorColumns} rows={file.errors.slice(0, 15)} />
         </Card>
       )}
 
       {file?.warnings.length > 0 && (
-        <Card
-          title="Data quality warnings"
-          subtitle="Review unusual rows and choose whether to keep or exclude them"
-        >
+        <Card title="Data quality warnings" subtitle="Unusual rows found. Choose what to do before importing">
           <Table columns={warningColumns} rows={file.warnings} />
         </Card>
       )}
 
-      <Card
-        title="Data preview"
-        subtitle={
-          file
-            ? `Valid rows from ${file.name}`
-            : 'Example of the expected format'
-        }
-      >
+      <Card title="Data preview" subtitle={file ? `First rows of ${file.name}` : 'Example of the expected format'}>
         {previewRows.length === 0 ? (
-          <p className="py-6 text-center text-[#718096]">
-            No valid rows to show.
-          </p>
+          <p className="py-6 text-center text-[#718096]">No valid rows to show.</p>
         ) : (
           <Table columns={rowColumns} rows={previewRows.slice(0, 6)} />
         )}
       </Card>
 
-      <Card
-        title="Sales data management"
-        subtitle={`Review and remove imported records (showing ${Math.min(
-          8,
-          sales.length
-        )} of ${sales.length})`}
-      >
-        {sales.length === 0 ? (
-          <p className="py-6 text-center text-[#718096]">
-            No sales records yet. Import a file to add some.
-          </p>
+      <Card title="Import history" subtitle="Recent imports, read from the database">
+        {history.length === 0 ? (
+          <p className="py-6 text-center text-[#718096]">No imports yet.</p>
         ) : (
-          <Table columns={salesColumns} rows={sales.slice(0, 8)} />
+          <Table columns={historyColumns} rows={history} />
         )}
-      </Card>
-
-      <Card title="Import history" subtitle="Recent import activity">
-        <Table columns={historyColumns} rows={history} />
       </Card>
     </div>
   )
