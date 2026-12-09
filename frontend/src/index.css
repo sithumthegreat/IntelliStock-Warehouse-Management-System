@@ -14,6 +14,14 @@
   color: var(--ink);
   background-color: var(--bg);
 }
+@theme {
+  --color-brand: #1677ff;
+  --color-ink: #172b4d;
+  --color-muted: #718096;
+  --color-line: #e5eaf2;
+  --color-surface: #f5f7fb;
+  --color-accent: #19b38a;
+}
 
 * {
   box-sizing: border-box;
@@ -201,4 +209,12 @@ h1, h2, h3 {
 .card h2 {
   font-size: 16px;
   margin-bottom: 6px;
+}
+@theme {
+  --color-brand: #1677ff;
+  --color-ink: #172b4d;
+  --color-muted: #718096;
+  --color-line: #e5eaf2;
+  --color-surface: #f5f7fb;
+  --color-accent: #19b38a;
 }
