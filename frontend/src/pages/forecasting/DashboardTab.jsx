@@ -15,11 +15,14 @@ import {
 } from '../../data/forecastData'
 import { buildDashboard } from '../../utils/forecastView'
 
+const formatDate = (iso) =>
+  new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+
 const eventColumns = [
   { header: 'Event', cell: (e) => <b>{e.name}</b> },
   { header: 'Type', cell: (e) => e.type },
-  { header: 'Date', cell: (e) => e.date },
-  { header: 'Expected impact', cell: (e) => e.impact },
+  { header: 'Period', cell: (e) => `${formatDate(e.startDate)} – ${formatDate(e.endDate)}` },
+  { header: 'Expected impact', cell: (e) => `${e.impact > 0 ? '+' : ''}${e.impact}% expected demand` },
 ]
 
 const productColumns = [
