@@ -53,3 +53,60 @@ export function buildDashboard(result, monthIndex = 0) {
 
   return { stats, chart, months, products, chosenLabel: chosen.label }
 }
+const BLEND = 'Blend (best 2)'
+
+// Turns the backtest scores into the tables of the Models tab
+export function buildModels(result) {
+  const names = result.product_names ?? {}
+  const rows = result.backtest
+  const products = [...new Set(rows.map((r) => r.product_id))]
+  const singleModels = [...new Set(rows.filter((r) => r.model !== BLEND).map((r) => r.model))]
+  const mean = (values) => values.reduce((a, b) => a + b, 0) / values.length
+
+  // the most accurate single model for each product
+  const bestSingle = Object.fromEntries(
+    products.map((p) => [
+      p,
+      rows.filter((r) => r.product_id === p && r.model !== BLEND).sort((a, b) => a.mae - b.mae)[0],
+    ]),
+  )
+
+  const comparison = [...singleModels, BLEND]
+    .map((model) => {
+      const own = rows.filter((r) => r.model === model)
+      const isBlend = model === BLEND
+      return {
+        model,
+        isBlend,
+        mae: mean(own.map((r) => r.mae)),
+        rmse: mean(own.map((r) => r.rmse)),
+        mape: mean(own.map((r) => r.mape)) * 100,
+        wins: isBlend ? null : products.filter((p) => bestSingle[p].model === model).length,
+        inBlend: isBlend ? null : products.filter((p) => (result.blend_weights[p]?.[model] ?? 0) > 0).length,
+      }
+    })
+    .sort((a, b) => a.mae - b.mae)
+
+  const perProduct = products.map((p) => {
+    const blend = rows.find((r) => r.product_id === p && r.model === BLEND)
+    return {
+      name: names[p] ?? p,
+      best: bestSingle[p].model,
+      bestMae: bestSingle[p].mae,
+      mix: Object.entries(result.blend_weights[p])
+        .map(([model, weight]) => `${model} ${Math.round(weight * 100)}%`)
+        .join(', '),
+      blendMae: blend.mae,
+      blendMape: blend.mape * 100,
+    }
+  })
+
+  return {
+    comparison,
+    perProduct,
+    products: products.length,
+    tests: rows[0]?.tests ?? 0,
+    modelCount: singleModels.length,
+    blend: comparison.find((c) => c.isBlend),
+  }
+}

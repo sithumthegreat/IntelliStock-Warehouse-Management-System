@@ -88,8 +88,26 @@ export const accuracyRows = [
 ]
 
 export const contextEvents = [
-  { id: 1, name: 'Deepavali Promotion', type: 'Promotion', date: '20 Oct 2026', impact: '+18% expected demand' },
-  { id: 2, name: 'Year-end Season', type: 'Seasonal', date: '01 Dec 2026', impact: '+12% expected demand' },
+  {
+    id: 1,
+    name: 'Deepavali Promotion',
+    type: 'Promotion',
+    startDate: '2026-10-20',
+    endDate: '2026-11-05',
+    impact: 18,
+    productId: 'ALL',
+    description: 'Festival promotion across the whole range.',
+  },
+  {
+    id: 2,
+    name: 'Year-end Season',
+    type: 'Seasonal',
+    startDate: '2026-12-01',
+    endDate: '2026-12-31',
+    impact: 12,
+    productId: 'ALL',
+    description: '',
+  },
 ]
 
 export const eventTypes = ['Promotion', 'Holiday', 'Seasonal', 'Campaign', 'Other']
