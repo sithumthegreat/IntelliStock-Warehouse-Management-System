@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { fetchInventoryProducts } from '../api/StockMovementApi'
 
 /*
 WHAT-IF SIMULATOR PAGE
@@ -7,16 +8,20 @@ Purpose: This component allows warehouse managers to simulate demand surges, lea
 delays, and safety-stock adjustments to evaluate stockout risks and reorder impacts.
 */
 
-// Demo data. Replace with API data when integration is ready.
+// Fallback demo data and baseline demand/lead-time parameters per SKU.
 const PRODUCTS = [
-  { id: 1, name: 'Premium Arabica Coffee', dailyDemand: 30, leadTime: 5, stock: 1280, deviation: 8 },
-  { id: 2, name: 'Organic Green Tea', dailyDemand: 20, leadTime: 5, stock: 185, deviation: 6 },
-  { id: 3, name: 'Wholegrain Crackers', dailyDemand: 15, leadTime: 6, stock: 740, deviation: 5 },
-  { id: 4, name: 'Almond Milk 1L', dailyDemand: 18, leadTime: 4, stock: 92, deviation: 5 },
-  { id: 5, name: 'Dark Chocolate 70%', dailyDemand: 10, leadTime: 5, stock: 360, deviation: 3 },
-  { id: 6, name: 'Oat Cookies', dailyDemand: 12, leadTime: 6, stock: 214, deviation: 4 },
-  { id: 7, name: 'Sparkling Water', dailyDemand: 25, leadTime: 4, stock: 980, deviation: 7 },
+  { id: 'SKU-1001', name: 'Premium Arabica Coffee', dailyDemand: 30, leadTime: 5, stock: 1280, deviation: 8 },
+  { id: 'SKU-1002', name: 'Organic Green Tea', dailyDemand: 20, leadTime: 5, stock: 185, deviation: 6 },
+  { id: 'SKU-1003', name: 'Wholegrain Crackers', dailyDemand: 15, leadTime: 6, stock: 740, deviation: 5 },
+  { id: 'SKU-1004', name: 'Almond Milk 1L', dailyDemand: 18, leadTime: 4, stock: 92, deviation: 5 },
+  { id: 'SKU-1005', name: 'Dark Chocolate 70%', dailyDemand: 10, leadTime: 5, stock: 360, deviation: 3 },
+  { id: 'SKU-1006', name: 'Oat Cookies', dailyDemand: 12, leadTime: 6, stock: 214, deviation: 4 },
+  { id: 'SKU-1007', name: 'Sparkling Water', dailyDemand: 25, leadTime: 4, stock: 980, deviation: 7 },
 ]
+
+const PRODUCT_DEFAULTS_BY_SKU = Object.fromEntries(
+  PRODUCTS.map((item) => [item.id, item])
+)
 
 const PERIODS = {
   Daily: 1,
@@ -42,12 +47,37 @@ const DEFAULTS = {
 
 const numberFormat = new Intl.NumberFormat('en-US')
 
+function mergeLiveInventory(apiRows) {
+  const bySku = new Map()
+
+  for (const row of apiRows) {
+    const sku = row.sku || row.inventoryId
+    const available = Number(row.availableStock ?? row.currentStock ?? 0)
+
+    if (bySku.has(sku)) {
+      bySku.get(sku).stock += available
+    } else {
+      const defaults = PRODUCT_DEFAULTS_BY_SKU[sku] || {}
+      bySku.set(sku, {
+        id: sku,
+        name: row.name || defaults.name || sku,
+        dailyDemand: defaults.dailyDemand ?? 15,
+        leadTime: defaults.leadTime ?? 5,
+        stock: available,
+        deviation: defaults.deviation ?? 5,
+      })
+    }
+  }
+
+  return Array.from(bySku.values()).sort((a, b) => a.id.localeCompare(b.id))
+}
+
 function calculateProduct(product, demandChange, leadTimeChange, serviceLevel) {
   const demandFactor = 1 + demandChange / 100
   const dailyDemand = product.dailyDemand * demandFactor
   const dailyDeviation = product.deviation * demandFactor
 
-  // Lead time cannot be less than one day in this demo model.
+  // Lead time cannot be less than one day in this model.
   const leadTime = Math.max(1, product.leadTime + leadTimeChange)
 
   const z = SERVICE_FACTORS[serviceLevel]
@@ -133,19 +163,42 @@ function downloadCSV(filename, rows) {
 }
 
 export default function WhatIfSimulator() {
+  const [products, setProducts] = useState(PRODUCTS)
+  const [isLiveData, setIsLiveData] = useState(false)
   const [selectedProduct, setSelectedProduct] = useState(DEFAULTS.product)
   const [period, setPeriod] = useState(DEFAULTS.period)
   const [demandChange, setDemandChange] = useState(DEFAULTS.demandChange)
   const [leadTimeChange, setLeadTimeChange] = useState(DEFAULTS.leadTimeChange)
   const [serviceLevel, setServiceLevel] = useState(DEFAULTS.serviceLevel)
 
-  const selectedProducts = useMemo(() => {
-    if (selectedProduct === 'all') return PRODUCTS
+  useEffect(() => {
+    let ignore = false
 
-    return PRODUCTS.filter(
-      (product) => product.id === Number(selectedProduct)
+    async function loadProducts() {
+      try {
+        const apiRows = await fetchInventoryProducts()
+        if (!ignore && Array.isArray(apiRows) && apiRows.length > 0) {
+          setProducts(mergeLiveInventory(apiRows))
+          setIsLiveData(true)
+        }
+      } catch {
+        // Keep demo fallback data if backend is unavailable.
+      }
+    }
+
+    loadProducts()
+    return () => {
+      ignore = true
+    }
+  }, [])
+
+  const selectedProducts = useMemo(() => {
+    if (selectedProduct === 'all') return products
+
+    return products.filter(
+      (product) => String(product.id) === String(selectedProduct)
     )
-  }, [selectedProduct])
+  }, [products, selectedProduct])
 
   const baseline = useMemo(
     () => calculateScenario(selectedProducts, 0, 0, 95, period),
@@ -182,11 +235,16 @@ export default function WhatIfSimulator() {
   }
 
   function exportResults() {
+    const activeProductName =
+      selectedProduct === 'all'
+        ? 'All products'
+        : selectedProducts[0]?.name || selectedProduct
+
     const rows = [
       ['IntelliStock What-If Scenario Report'],
       ['Simulation period', period],
       ['Period days', PERIODS[period]],
-      ['Product selection', selectedProduct === 'all' ? 'All products' : selectedProducts[0].name],
+      ['Product selection', activeProductName],
       ['Demand change (%)', demandChange],
       ['Supplier lead-time change (days)', leadTimeChange],
       ['Target service level (%)', serviceLevel],
@@ -224,9 +282,17 @@ export default function WhatIfSimulator() {
       {/* PAGE HEADER */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-extrabold text-[#0f172a]">
-            What-If Scenario Simulator
-          </h1>
+          <div className="flex items-center gap-3">
+            <h1 className="text-3xl font-extrabold text-[#0f172a]">
+              What-If Scenario Simulator
+            </h1>
+
+            {isLiveData && (
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#e8f1ff] text-[#1677ff]">
+                Live inventory
+              </span>
+            )}
+          </div>
 
           <p className="text-sm text-slate-500 mt-1">
             Explore how demand, lead time and service level affect your inventory decisions.
@@ -276,10 +342,10 @@ export default function WhatIfSimulator() {
               className="w-full border border-gray-200 rounded-lg px-3.5 py-2.5 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#1677ff] cursor-pointer"
             >
               <option value="all">
-                All products · {PRODUCTS.length} SKUs
+                All products · {products.length} SKUs
               </option>
 
-              {PRODUCTS.map((product) => (
+              {products.map((product) => (
                 <option key={product.id} value={product.id}>
                   {product.name}
                 </option>
@@ -411,8 +477,8 @@ export default function WhatIfSimulator() {
 
         <p className="text-xs text-slate-500 mt-1">
           {selectedProduct === 'all'
-            ? `All ${PRODUCTS.length} products`
-            : selectedProducts[0].name}
+            ? `All ${products.length} products`
+            : selectedProducts[0]?.name || selectedProduct}
           {' · '}{period}
           {' · '}Demand {formatSigned(demandChange, '%')}
           {' · '}Delivery {formatSigned(leadTimeChange)} days
