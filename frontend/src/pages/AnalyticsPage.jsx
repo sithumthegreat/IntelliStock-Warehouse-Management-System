@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import '../styles/AnalyticsPage.css'
 
 // All numbers here are illustrative demo data, not actual warehouse records.
 // "actual" rows are sample historical observations; "forecast" rows are
@@ -46,11 +45,11 @@ function BarChart({ title, description, data, field }) {
   const y = (value) => chartBottom - (value / max) * chartHeight
 
   return (
-    <div className="analytics-card analytics-chart-card">
-      <h2>{title}</h2>
-      <p className="analytics-subtext">{description}</p>
-      <div className="analytics-chart-scroll">
-        <svg viewBox="0 0 600 250" className="analytics-chart" role="img" aria-label={`${title}, sample actual versus forecast data`}>
+    <div className="card flex flex-col min-w-0 min-h-[325px]">
+      <h2 className="text-[15px] font-extrabold text-ink">{title}</h2>
+      <p className="muted text-xs leading-normal">{description}</p>
+      <div className="w-full min-w-0 mt-auto overflow-x-auto">
+        <svg viewBox="0 0 600 250" className="w-full h-auto block min-w-[400px]" role="img" aria-label={`${title}, sample actual versus forecast data`}>
           {[0, 0.5, 1].map((part) => {
             const yy = y(max * part)
             return (
@@ -65,7 +64,7 @@ function BarChart({ title, description, data, field }) {
             const yy = y(item[field])
             return (
               <g key={`${item.month}-${item.year}`}>
-                <rect x={x} y={yy} width={barWidth} height={Math.max(chartBottom - yy, 1)} rx="4" fill={item.type === 'actual' ? '#2078f4' : '#169f78'} />
+                <rect x={x} y={yy} width={barWidth} height={Math.max(chartBottom - yy, 1)} rx="4" fill={item.type === 'actual' ? '#1677ff' : '#19b38a'} />
                 <text x={x + barWidth / 2} y="224" textAnchor="middle" fontSize="11" fill="#75869c">{item.month}</text>
                 <title>{`${item.month} ${item.year} — ${item.type === 'actual' ? 'Actual' : 'Demo forecast'}: ${money(item[field])}`}</title>
               </g>
@@ -73,9 +72,15 @@ function BarChart({ title, description, data, field }) {
           })}
         </svg>
       </div>
-      <div className="analytics-chart-legend">
-        <span><i className="analytics-legend-dot analytics-actual" />Actual (sample)</span>
-        <span><i className="analytics-legend-dot analytics-forecast" />Forecast (illustrative)</span>
+      <div className="flex items-center gap-5 flex-wrap pt-1 px-0.5 text-muted text-[11px]">
+        <span className="inline-flex items-center gap-1.5">
+          <i className="inline-block w-2.5 h-2.5 rounded-full bg-brand" />
+          Actual (sample)
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <i className="inline-block w-2.5 h-2.5 rounded-full bg-accent" />
+          Forecast (illustrative)
+        </span>
       </div>
     </div>
   )
@@ -83,10 +88,14 @@ function BarChart({ title, description, data, field }) {
 
 function Metric({ label, value, footnote, tone = 'neutral' }) {
   return (
-    <div className="analytics-card analytics-metric">
-      <p className="analytics-metric-label">{label}</p>
-      <div className="analytics-metric-value">{value}</div>
-      <p className={`analytics-metric-footnote ${tone}`}>{footnote}</p>
+    <div className="card min-w-0 min-h-[112px]">
+      <p className="muted text-[11px] mb-3">{label}</p>
+      <div className="text-[clamp(19px,2vw,26px)] leading-tight font-extrabold tracking-tight text-ink">
+        {value}
+      </div>
+      <p className={`text-[10px] mt-3 ${tone === 'positive' ? 'text-[#138768]' : 'muted'}`}>
+        {footnote}
+      </p>
     </div>
   )
 }
@@ -170,50 +179,116 @@ export default function AnalyticsPage() {
   }
 
   return (
-    <div className="analytics-page">
-      <div className="analytics-page-header">
+    <div className="w-full min-w-0 text-ink pb-6 space-y-4">
+      <div className="flex items-center justify-between gap-4 flex-wrap pt-1 pb-1">
         <div>
-          <h1>Analytics Overview</h1>
-          <p className="analytics-subtext">Warehouse performance, cost projections and operational decision support.</p>
+          <h1 className="text-[26px] font-extrabold leading-tight text-ink mb-1">
+            Analytics Overview
+          </h1>
+          <p className="muted text-xs leading-normal">
+            Warehouse performance, cost projections and operational decision support.
+          </p>
         </div>
-        <div className="analytics-header-actions">
-          <label htmlFor="analytics-period">Chart view</label>
-          <select id="analytics-period" value={windowSize} onChange={(e) => setWindowSize(Number(e.target.value))}>
+
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <label htmlFor="analytics-period" className="text-xs font-semibold text-slate-600">
+            Chart view
+          </label>
+          <select
+            id="analytics-period"
+            value={windowSize}
+            onChange={(e) => setWindowSize(Number(e.target.value))}
+            className="border border-line rounded-lg px-3 py-2 bg-white text-ink text-xs font-medium cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand"
+          >
             <option value={3}>3 months</option>
             <option value={6}>6 months</option>
             <option value={12}>12 months</option>
           </select>
-          <button className="analytics-primary-btn" onClick={handleExport}>Export CSV</button>
+          <button
+            type="button"
+            onClick={handleExport}
+            className="bg-brand hover:bg-[#0958d9] text-white text-xs font-bold rounded-lg px-3.5 py-2.5 transition-colors cursor-pointer"
+          >
+            Export CSV
+          </button>
         </div>
       </div>
 
-      <div className="analytics-metrics-grid">
-        <Metric label="Inventory turnover · annualized" value={`${view.turnover.toFixed(2)}x`} footnote="Annualized from selected historical months" />
-        <Metric label="Carrying cost · latest actual month" value={money(view.currentCarrying)} footnote={`${view.last.month} ${view.last.year} · sample value`} />
-        <Metric label="On-time supplier deliveries" value={percent(view.onTimeRate)} footnote="On-time deliveries ÷ all deliveries" tone="positive" />
-        <Metric label="Demand forecast accuracy" value={percent(view.forecastAccuracy)} footnote="100% − WAPE · historical sample" tone="positive" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+        <Metric
+          label="Inventory turnover · annualized"
+          value={`${view.turnover.toFixed(2)}x`}
+          footnote="Annualized from selected historical months"
+        />
+        <Metric
+          label="Carrying cost · latest actual month"
+          value={money(view.currentCarrying)}
+          footnote={`${view.last.month} ${view.last.year} · sample value`}
+        />
+        <Metric
+          label="On-time supplier deliveries"
+          value={percent(view.onTimeRate)}
+          footnote="On-time deliveries ÷ all deliveries"
+          tone="positive"
+        />
+        <Metric
+          label="Demand forecast accuracy"
+          value={percent(view.forecastAccuracy)}
+          footnote="100% − WAPE · historical sample"
+          tone="positive"
+        />
       </div>
 
-      <div className="analytics-two-column">
-        <BarChart title="Inventory Value Trend" description="Actual inventory value versus illustrative forecast · LKR" data={view.chartMonths} field="inventory" />
-        <BarChart title="Procurement Spend Trend" description="Actual procurement spending versus illustrative forecast · LKR" data={view.chartMonths} field="spend" />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <BarChart
+          title="Inventory Value Trend"
+          description="Actual inventory value versus illustrative forecast · LKR"
+          data={view.chartMonths}
+          field="inventory"
+        />
+        <BarChart
+          title="Procurement Spend Trend"
+          description="Actual procurement spending versus illustrative forecast · LKR"
+          data={view.chartMonths}
+          field="spend"
+        />
       </div>
 
-      <div className="analytics-two-column">
-        <section className="analytics-card analytics-table-card">
-          <div className="analytics-card-heading">
-            <div><h2>KPI Outlook - Next Quarter</h2><p className="analytics-subtext">Simple assumptions for the coming 3 months, not ML predictions.</p></div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <section className="card min-w-0 min-h-[290px]">
+          <div className="mb-3.5">
+            <h2 className="text-[15px] font-extrabold text-ink">KPI Outlook - Next Quarter</h2>
+            <p className="muted text-xs leading-normal">Simple assumptions for the coming 3 months, not ML predictions.</p>
           </div>
-          <div className="analytics-table-wrap">
-            <table className="analytics-table">
-              <thead><tr><th>KPI</th><th>Current</th><th>Projected</th><th>Interpretation</th></tr></thead>
-              <tbody>
+          <div className="overflow-x-auto w-full">
+            <table className="w-full min-w-[500px] border-collapse text-[11px]">
+              <thead>
+                <tr className="bg-[#f4f7fb] text-[#74869c] text-[10px] font-extrabold text-left">
+                  <th className="py-2.5 px-2.5 whitespace-nowrap">KPI</th>
+                  <th className="py-2.5 px-2.5 whitespace-nowrap">Current</th>
+                  <th className="py-2.5 px-2.5 whitespace-nowrap">Projected</th>
+                  <th className="py-2.5 px-2.5 whitespace-nowrap">Interpretation</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#e8edf4]">
                 {view.predictions.map((item) => {
                   const improving = item.better === 'up' ? item.delta > 0 : item.delta < 0
                   return (
                     <tr key={item.label}>
-                      <td>{item.label}</td><td>{item.current}</td><td>{item.predicted}</td>
-                      <td><span className={`analytics-status ${improving ? 'good' : 'watch'}`}>{improving ? 'Favorable' : 'Monitor'}</span></td>
+                      <td className="py-3 px-2.5 whitespace-nowrap">{item.label}</td>
+                      <td className="py-3 px-2.5 whitespace-nowrap">{item.current}</td>
+                      <td className="py-3 px-2.5 whitespace-nowrap">{item.predicted}</td>
+                      <td className="py-3 px-2.5 whitespace-nowrap">
+                        <span
+                          className={`text-[10px] font-bold px-2 py-1 rounded ${
+                            improving
+                              ? 'text-[#12775a] bg-[#eaf8f2]'
+                              : 'text-[#9e6104] bg-[#fff3da]'
+                          }`}
+                        >
+                          {improving ? 'Favorable' : 'Monitor'}
+                        </span>
+                      </td>
                     </tr>
                   )
                 })}
@@ -221,56 +296,103 @@ export default function AnalyticsPage() {
             </table>
           </div>
         </section>
-        <section className="analytics-card analytics-table-card">
-          <div className="analytics-card-heading">
-            <div><h2>Inventory Cost Outlook - Next Quarter</h2><p className="analytics-subtext">Holding + ordering + estimated stockout costs · LKR</p></div>
+
+        <section className="card min-w-0 min-h-[290px]">
+          <div className="mb-3.5">
+            <h2 className="text-[15px] font-extrabold text-ink">Inventory Cost Outlook - Next Quarter</h2>
+            <p className="muted text-xs leading-normal">Holding + ordering + estimated stockout costs · LKR</p>
           </div>
-          <div className="analytics-table-wrap">
-            <table className="analytics-table">
-              <thead><tr><th>Month</th><th>Holding</th><th>Ordering</th><th>Stockout*</th><th>Total</th></tr></thead>
-              <tbody>
+          <div className="overflow-x-auto w-full">
+            <table className="w-full min-w-[500px] border-collapse text-[11px]">
+              <thead>
+                <tr className="bg-[#f4f7fb] text-[#74869c] text-[10px] font-extrabold text-left">
+                  <th className="py-2.5 px-2.5 whitespace-nowrap">Month</th>
+                  <th className="py-2.5 px-2.5 whitespace-nowrap">Holding</th>
+                  <th className="py-2.5 px-2.5 whitespace-nowrap">Ordering</th>
+                  <th className="py-2.5 px-2.5 whitespace-nowrap">Stockout*</th>
+                  <th className="py-2.5 px-2.5 whitespace-nowrap">Total</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#e8edf4]">
                 {view.costRows.map((row) => (
-                  <tr key={row.month}><td>{row.month}</td><td>{money(row.holding)}</td><td>{money(row.ordering)}</td><td>{money(row.stockoutCost)}</td><td><strong>{money(row.total)}</strong></td></tr>
+                  <tr key={row.month}>
+                    <td className="py-3 px-2.5 whitespace-nowrap">{row.month}</td>
+                    <td className="py-3 px-2.5 whitespace-nowrap">{money(row.holding)}</td>
+                    <td className="py-3 px-2.5 whitespace-nowrap">{money(row.ordering)}</td>
+                    <td className="py-3 px-2.5 whitespace-nowrap">{money(row.stockoutCost)}</td>
+                    <td className="py-3 px-2.5 whitespace-nowrap font-extrabold">{money(row.total)}</td>
+                  </tr>
                 ))}
-                <tr className="analytics-total-row"><td colSpan={4}>Quarterly total</td><td><strong>{money(nextQuarterCost)}</strong></td></tr>
+                <tr className="bg-[#f2f6fc] font-extrabold">
+                  <td colSpan={4} className="py-3 px-2.5 whitespace-nowrap">Quarterly total</td>
+                  <td className="py-3 px-2.5 whitespace-nowrap">{money(nextQuarterCost)}</td>
+                </tr>
               </tbody>
             </table>
           </div>
-          <p className="analytics-fine-print">*Stockout costs are hypothetical estimates, not actual losses.</p>
+          <p className="muted text-[10px] mt-2.5">*Stockout costs are hypothetical estimates, not actual losses.</p>
         </section>
       </div>
 
-      <section className="analytics-card analytics-insights">
-        <div className="analytics-card-heading">
-          <div><h2>Insights & Recommended Actions</h2><p className="analytics-subtext">Rule-based suggestions using illustrative inventory and KPI data.</p></div>
+      <section className="card min-w-0">
+        <div className="mb-3.5">
+          <h2 className="text-[15px] font-extrabold text-ink">Insights & Recommended Actions</h2>
+          <p className="muted text-xs leading-normal">Rule-based suggestions using illustrative inventory and KPI data.</p>
         </div>
-        <div className="analytics-insights-grid">
-          <div className="analytics-insight">
-            <span className="analytics-insight-kicker">INVENTORY RISK</span>
-            <h3>{riskCount} products at or below reorder threshold</h3>
-            <p>Review current stock positions and replenishment priorities.</p>
-           
-            <button onClick={() => navigate('/inventory')}>Review inventory</button>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5">
+          <div className="border border-[#e5ecf6] bg-[#fbfcff] p-4 rounded-xl min-w-0">
+            <span className="text-[9px] tracking-wider text-[#6180a7] font-extrabold">INVENTORY RISK</span>
+            <h3 className="text-[13px] font-bold leading-snug my-2 text-ink">
+              {riskCount} products at or below reorder threshold
+            </h3>
+            <p className="text-[11px] text-[#66788e] leading-relaxed mb-3.5">
+              Review current stock positions and replenishment priorities.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate('/inventory')}
+              className="border border-[#cdddf3] rounded-md px-3 py-2 text-[#195cb1] text-xs font-bold bg-white hover:bg-[#eef5ff] transition-colors cursor-pointer"
+            >
+              Review inventory
+            </button>
           </div>
 
-          <div className="analytics-insight">
-            <span className="analytics-insight-kicker">COST PLANNING</span>
-            <h3>{money(nextQuarterCost)} estimated quarterly inventory cost</h3>
-            <p>Review the assumptions behind holding, ordering and possible stockout costs.</p>
-            <button onClick={() => navigate('/what-if')}>Open What-If Simulator</button>
+          <div className="border border-[#e5ecf6] bg-[#fbfcff] p-4 rounded-xl min-w-0">
+            <span className="text-[9px] tracking-wider text-[#6180a7] font-extrabold">COST PLANNING</span>
+            <h3 className="text-[13px] font-bold leading-snug my-2 text-ink">
+              {money(nextQuarterCost)} estimated quarterly inventory cost
+            </h3>
+            <p className="text-[11px] text-[#66788e] leading-relaxed mb-3.5">
+              Review the assumptions behind holding, ordering and possible stockout costs.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate('/what-if')}
+              className="border border-[#cdddf3] rounded-md px-3 py-2 text-[#195cb1] text-xs font-bold bg-white hover:bg-[#eef5ff] transition-colors cursor-pointer"
+            >
+              Open What-If Simulator
+            </button>
           </div>
 
-          <div className="analytics-insight">
-            <span className="analytics-insight-kicker">FORECASTING</span>
-            <h3>{percent(view.forecastAccuracy)} historical accuracy</h3>
-            <p>Inspect forecast quality before using demand projections for planning.</p>
-           
-            <button onClick={() => navigate('/forecasting')}>Open forecasting</button>
+          <div className="border border-[#e5ecf6] bg-[#fbfcff] p-4 rounded-xl min-w-0">
+            <span className="text-[9px] tracking-wider text-[#6180a7] font-extrabold">FORECASTING</span>
+            <h3 className="text-[13px] font-bold leading-snug my-2 text-ink">
+              {percent(view.forecastAccuracy)} historical accuracy
+            </h3>
+            <p className="text-[11px] text-[#66788e] leading-relaxed mb-3.5">
+              Inspect forecast quality before using demand projections for planning.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate('/forecasting')}
+              className="border border-[#cdddf3] rounded-md px-3 py-2 text-[#195cb1] text-xs font-bold bg-white hover:bg-[#eef5ff] transition-colors cursor-pointer"
+            >
+              Open forecasting
+            </button>
           </div>
         </div>
       </section>
-
-
     </div>
   )
 }
