@@ -2,66 +2,16 @@
 import React, { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { getSupplierComparisons } from "../api/supplierComparisonApi";
+import {
+  getPurchaseOrders,
+  getPurchaseOrderItems,
+  createPurchaseOrder,
+} from "../api/purchaseOrderApi";
 
-const STORAGE_KEY = "intellistock_purchase_orders";
 const trackingSteps = ["Accepted", "In transit", "Delivered"];
 
 const currency = (value) =>
   `Rs. ${Number(value || 0).toLocaleString("en-US")}`;
-
-const initialOrders = [
-  {
-    number: "PO-2026-045",
-    supplier: "Ceylon Wholesale Ltd.",
-    itemName: "Premium Arabica Coffee",
-    quantity: 1,
-    unitPrice: 95000,
-    value: 95000,
-    approvalStatus: "Pending",
-    rejectionReason: "",
-    trackingStatus: "Pending",
-    date: "09/12/2026",
-    customer: "Customer account",
-    replacesOrderNumber: null,
-  },
-  {
-    number: "PO-2026-041",
-    supplier: "Ceylon Wholesale Ltd.",
-    itemName: "Organic Green Tea",
-    quantity: 4,
-    unitPrice: 46625,
-    value: 186500,
-    approvalStatus: "Pending",
-    rejectionReason: "",
-    trackingStatus: "Pending",
-    date: "09/12/2026",
-    customer: "Customer account",
-    replacesOrderNumber: null,
-  },
-  {
-    number: "PO-2026-040",
-    supplier: "Metro Distributors",
-    itemName: "Packaging Materials",
-    quantity: 2,
-    unitPrice: 37100,
-    value: 74200,
-    approvalStatus: "Accepted",
-    rejectionReason: "",
-    trackingStatus: "Accepted",
-    date: "09/12/2026",
-    customer: "Customer account",
-    replacesOrderNumber: null,
-  },
-];
-
-function loadOrders() {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    return saved ? JSON.parse(saved) : initialOrders;
-  } catch {
-    return initialOrders;
-  }
-}
 
 function StatusBadge({ status }) {
   const styles = {
@@ -78,7 +28,7 @@ function StatusBadge({ status }) {
         styles[status] || "bg-slate-100 text-slate-600"
       }`}
     >
-      {status}
+      {status || "Pending"}
     </span>
   );
 }
@@ -99,7 +49,7 @@ function StatCard({ title, value, description }) {
 
 function SupplierComparison({ comparisonData }) {
   const products = [
-    ...new Set(comparisonData.map((item) => item.productName)),
+    ...new Set(comparisonData.map((item) => item.productName).filter(Boolean)),
   ];
 
   const [selectedProduct, setSelectedProduct] = useState("");
@@ -324,6 +274,8 @@ function CreateOrderModal({
   onSubmit,
   comparisonData,
   preferredSupplier,
+  currentUserEmail,
+  isSubmitting,
   isReplacement = false,
 }) {
   const availableSuppliers = [
@@ -331,30 +283,35 @@ function CreateOrderModal({
       comparisonData
         .filter(
           (item) =>
-            !isReplacement || item.companyName !== sourceOrder.supplier
+            !isReplacement ||
+            item.companyName !== sourceOrder?.supplier
         )
         .map((item) => item.companyName)
+        .filter(Boolean)
     ),
   ];
 
   const availableProducts = [
-    ...new Set(comparisonData.map((item) => item.productName)),
+    ...new Set(
+      comparisonData.map((item) => item.productName).filter(Boolean)
+    ),
   ];
 
   const initialSupplier =
     availableSuppliers.find((name) => name === preferredSupplier) ||
-    availableSuppliers.find((name) => name !== sourceOrder.supplier) ||
+    availableSuppliers.find((name) => name !== sourceOrder?.supplier) ||
     availableSuppliers[0] ||
     "";
 
   const [supplier, setSupplier] = useState(initialSupplier);
   const [itemName, setItemName] = useState(
-    availableProducts.includes(sourceOrder.itemName)
+    availableProducts.includes(sourceOrder?.itemName)
       ? sourceOrder.itemName
       : availableProducts[0] || ""
   );
-  const [quantity, setQuantity] = useState(String(sourceOrder.quantity));
-  const [manualPrice, setManualPrice] = useState("");
+  const [quantity, setQuantity] = useState(
+    String(sourceOrder?.quantity || 1)
+  );
 
   const selectedSupplierProduct = comparisonData.find(
     (item) =>
@@ -363,46 +320,54 @@ function CreateOrderModal({
 
   const unitPrice = selectedSupplierProduct
     ? Number(selectedSupplierProduct.unitPrice)
-    : Number(manualPrice || 0);
+    : 0;
 
-  const total =
-    Math.max(0, Number(quantity) || 0) * Math.max(0, unitPrice);
+  const total = Math.max(0, Number(quantity) || 0) * unitPrice;
 
-  const changeSupplier = (name) => {
-    setSupplier(name);
-    setManualPrice("");
-  };
-
-  const changeProduct = (product) => {
-    setItemName(product);
-    setManualPrice("");
-  };
-
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
 
-    if (!supplier) {
-      alert("Please select a supplier.");
+    if (!supplier || !selectedSupplierProduct) {
+      alert(
+        "Please select a supplier and product with a price available in the database."
+      );
       return;
     }
 
-    if (isReplacement && supplier === sourceOrder.supplier) {
+    if (isReplacement && supplier === sourceOrder?.supplier) {
       alert("Please select a different supplier.");
       return;
     }
 
-    if (Number(quantity) <= 0 || unitPrice <= 0) {
-      alert("Please enter a valid quantity and unit price.");
+    if (!currentUserEmail) {
+      alert(
+        "Your logged-in email could not be identified. Please sign in again."
+      );
       return;
     }
 
-    onSubmit({
+    if (
+      !Number.isInteger(Number(quantity)) ||
+      Number(quantity) <= 0 ||
+      unitPrice <= 0
+    ) {
+      alert("Please enter a valid quantity.");
+      return;
+    }
+
+    await onSubmit({
+      supplierId: selectedSupplierProduct.supplierId,
+      productId: selectedSupplierProduct.productId,
       supplier,
       itemName,
       quantity: Number(quantity),
       unitPrice,
       value: total,
-      replacesOrderNumber: isReplacement ? sourceOrder.number : null,
+      createdByEmail: currentUserEmail,
+      sourceOrderNumber: sourceOrder?.number,
+      replacesOrderNumber: isReplacement
+        ? sourceOrder?.number
+        : null,
     });
   };
 
@@ -421,11 +386,10 @@ function CreateOrderModal({
             </h2>
             <p className="mt-2 text-sm text-slate-500">
               {isReplacement
-                ? `Replace rejected order ${sourceOrder.number} with a new supplier.`
+                ? `Replace rejected order ${sourceOrder?.number} with a new supplier.`
                 : "Confirm the details before sending this order to the supplier."}
             </p>
           </div>
-
           <button
             type="button"
             onClick={onClose}
@@ -438,13 +402,13 @@ function CreateOrderModal({
         {isReplacement && (
           <div className="mb-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm">
             <p className="font-bold text-red-800">
-              Original order: {sourceOrder.number}
+              Original order: {sourceOrder?.number}
             </p>
             <p className="mt-1 text-red-700">
-              Rejected by {sourceOrder.supplier}
+              Rejected by {sourceOrder?.supplier}
             </p>
             <p className="mt-1 text-red-700">
-              Reason: {sourceOrder.rejectionReason || "No reason provided."}
+              Reason: {sourceOrder?.rejectionReason || "No reason provided."}
             </p>
           </div>
         )}
@@ -461,7 +425,7 @@ function CreateOrderModal({
               </label>
               <select
                 value={supplier}
-                onChange={(e) => changeSupplier(e.target.value)}
+                onChange={(e) => setSupplier(e.target.value)}
                 className="w-full rounded-lg border border-slate-200 px-4 py-3"
               >
                 {availableSuppliers.map((name) => (
@@ -478,7 +442,7 @@ function CreateOrderModal({
               </label>
               <select
                 value={itemName}
-                onChange={(e) => changeProduct(e.target.value)}
+                onChange={(e) => setItemName(e.target.value)}
                 className="w-full rounded-lg border border-slate-200 px-4 py-3"
               >
                 {availableProducts.map((product) => (
@@ -497,6 +461,7 @@ function CreateOrderModal({
                 <input
                   type="number"
                   min="1"
+                  step="1"
                   required
                   value={quantity}
                   onChange={(e) => setQuantity(e.target.value)}
@@ -509,18 +474,17 @@ function CreateOrderModal({
                   Unit price (Rs.)
                 </label>
                 <input
-                  type="number"
-                  min="1"
-                  required
-                  value={selectedSupplierProduct ? unitPrice : manualPrice}
-                  onChange={(e) => setManualPrice(e.target.value)}
-                  readOnly={Boolean(selectedSupplierProduct)}
-                  className="w-full rounded-lg border border-slate-200 px-4 py-3"
+                  type="text"
+                  readOnly
+                  value={
+                    selectedSupplierProduct
+                      ? currency(unitPrice)
+                      : "Not available"
+                  }
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-4 py-3"
                 />
                 <p className="mt-1 text-xs text-slate-400">
-                  {selectedSupplierProduct
-                    ? "Price retrieved from Neon database."
-                    : "No database price available. Enter the price manually."}
+                  Price and product identifiers are retrieved from Neon.
                 </p>
               </div>
             </div>
@@ -534,8 +498,8 @@ function CreateOrderModal({
 
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
               {isReplacement
-                ? "The replacement order will be linked to the rejected PO and sent to the new supplier with Pending status."
-                : "This order will be sent to the selected supplier with Pending approval status."}
+                ? "This creates a new purchase order in Neon. The relationship to the rejected order is not stored in the current database schema."
+                : "This purchase order will be created in Neon and sent to the selected supplier with SENT status."}
             </div>
           </div>
         )}
@@ -544,16 +508,25 @@ function CreateOrderModal({
           <button
             type="button"
             onClick={onClose}
+            disabled={isSubmitting}
             className="rounded-lg border border-slate-200 px-5 py-3 font-semibold"
           >
             Cancel
           </button>
           <button
             type="submit"
-            disabled={availableSuppliers.length === 0}
+            disabled={
+              availableSuppliers.length === 0 ||
+              !selectedSupplierProduct ||
+              isSubmitting
+            }
             className="rounded-lg bg-blue-600 px-6 py-3 font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {isReplacement ? "Send replacement order" : "Send to Supplier"}
+            {isSubmitting
+              ? "Saving..."
+              : isReplacement
+              ? "Send replacement order"
+              : "Send to Supplier"}
           </button>
         </div>
       </form>
@@ -627,7 +600,7 @@ function OrderDetails({ order, orders, onBack, onCreateReplacement }) {
         <div className="mt-7 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {[
             ["Supplier", order.supplier],
-            ["Customer", order.customer],
+            ["Created by", order.customer || "Not available"],
             ["Product", order.itemName],
             ["Quantity", order.quantity],
             ["Unit price", currency(order.unitPrice)],
@@ -636,7 +609,9 @@ function OrderDetails({ order, orders, onBack, onCreateReplacement }) {
           ].map(([label, value]) => (
             <div key={label}>
               <p className="text-sm text-slate-500">{label}</p>
-              <p className="mt-2 text-sm font-semibold">{value}</p>
+              <p className="mt-2 text-sm font-semibold">
+                {value ?? "Not available"}
+              </p>
             </div>
           ))}
         </div>
@@ -674,6 +649,7 @@ function ManagerPortal({
   onCreateFromOrder,
   onCreateReplacement,
   onView,
+  createdOrderMap,
   comparisonData,
 }) {
   const pending = orders.filter(
@@ -693,10 +669,9 @@ function ManagerPortal({
   ).length;
 
   const supplierNames = [
-    ...new Set(comparisonData.map((item) => item.companyName)),
+    ...new Set(comparisonData.map((item) => item.companyName).filter(Boolean)),
   ];
 
-  // Each purchase order has its own supplier selection.
   const [selectedSuppliers, setSelectedSuppliers] = useState({});
 
   useEffect(() => {
@@ -721,6 +696,12 @@ function ManagerPortal({
       [orderNumber]: supplierName,
     }));
   };
+
+  const createdOrderIds = Object.values(createdOrderMap || {});
+
+  const displayOrders = orders.filter(
+    (order) => !createdOrderMap?.[order.number]
+  );
 
   return (
     <div className="space-y-6">
@@ -770,7 +751,7 @@ function ManagerPortal({
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1250px] text-left text-sm">
+          <table className="w-full min-w-[1150px] text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase text-slate-500">
               <tr>
                 <th className="px-5 py-4">PO Number</th>
@@ -781,36 +762,31 @@ function ManagerPortal({
                 <th className="px-5 py-4">Supplier response</th>
                 <th className="px-5 py-4">Tracking</th>
                 <th className="px-5 py-4">Replaces</th>
-                <th className="px-5 py-4">View</th>
-                <th className="px-5 py-4">Create purchase order</th>
+                <th className="px-5 py-4">Action</th>
               </tr>
             </thead>
 
             <tbody>
-              {orders.map((order) => {
+              {displayOrders.map((order) => {
                 const replacement = orders.find(
                   (item) => item.replacesOrderNumber === order.number
                 );
 
                 const isRejected = order.approvalStatus === "Rejected";
+                const isCreatedOrder = createdOrderIds.includes(order.number);
 
                 return (
                   <tr
                     key={order.number}
                     className="border-t border-slate-100 hover:bg-slate-50"
                   >
-                    <td className="px-5 py-5 font-bold">
-                      {order.number}
-                    </td>
+                    <td className="px-5 py-5 font-bold">{order.number}</td>
 
                     <td className="px-5 py-5">
                       <select
                         value={selectedSuppliers[order.number] || ""}
                         onChange={(e) =>
-                          handleSupplierChange(
-                            order.number,
-                            e.target.value
-                          )
+                          handleSupplierChange(order.number, e.target.value)
                         }
                         className="w-48 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500"
                       >
@@ -851,19 +827,15 @@ function ManagerPortal({
                       )}
                     </td>
 
-                    {/* VIEW COLUMN */}
                     <td className="px-5 py-5">
-                      <button
-                        onClick={() => onView(order)}
-                        className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold hover:bg-slate-100"
-                      >
-                        View
-                      </button>
-                    </td>
-
-                    {/* CREATE PURCHASE ORDER COLUMN */}
-                    <td className="px-5 py-5">
-                      {isRejected ? (
+                      {isCreatedOrder ? (
+                        <button
+                          onClick={() => onView(order)}
+                          className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold hover:bg-slate-100"
+                        >
+                          View
+                        </button>
+                      ) : isRejected ? (
                         !replacement ? (
                           <button
                             onClick={() =>
@@ -899,10 +871,10 @@ function ManagerPortal({
                 );
               })}
 
-              {orders.length === 0 && (
+              {displayOrders.length === 0 && (
                 <tr>
                   <td
-                    colSpan="10"
+                    colSpan="9"
                     className="px-5 py-10 text-center text-slate-400"
                   >
                     No purchase orders available.
@@ -914,7 +886,7 @@ function ManagerPortal({
         </div>
 
         <div className="border-t border-slate-100 px-5 py-4 text-sm text-slate-400">
-          {orders.length} purchase orders
+          {displayOrders.length} purchase orders
         </div>
       </section>
     </div>
@@ -925,9 +897,14 @@ function ManagerPortal({
 // SUPPLIER PORTAL
 // --------------------------------------------------
 
-function SupplierPortal({ orders, setOrders, onView, comparisonData }) {
+function SupplierPortal({
+  orders,
+  setOrders,
+  onView,
+  comparisonData,
+}) {
   const companies = [
-    ...new Set(comparisonData.map((item) => item.companyName)),
+    ...new Set(comparisonData.map((item) => item.companyName).filter(Boolean)),
   ];
 
   const [company, setCompany] = useState(companies[0] || "");
@@ -1030,6 +1007,7 @@ function SupplierPortal({ orders, setOrders, onView, comparisonData }) {
         <label className="mb-2 block text-sm font-semibold">
           Supplier company
         </label>
+
         <select
           value={company}
           onChange={(e) => setCompany(e.target.value)}
@@ -1041,15 +1019,19 @@ function SupplierPortal({ orders, setOrders, onView, comparisonData }) {
             </option>
           ))}
         </select>
+
         <p className="mt-2 text-xs text-slate-400">
-          Demo selector. The logged-in supplier account can be connected to
-          its company in a later authentication update.
+          Demo selector. Supplier acceptance, rejection and tracking changes
+          are currently stored only in frontend state. Backend endpoints are
+          needed to save these actions to Neon.
         </p>
       </section>
 
       {pendingOrders.length > 0 && (
         <div className="flex items-start gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4">
-          <span className="text-2xl" aria-hidden="true">🔔</span>
+          <span className="text-2xl" aria-hidden="true">
+            🔔
+          </span>
           <div>
             <h3 className="font-bold text-blue-900">
               New purchase orders received!
@@ -1064,10 +1046,26 @@ function SupplierPortal({ orders, setOrders, onView, comparisonData }) {
       )}
 
       <div className="grid gap-5 md:grid-cols-4">
-        <StatCard title="Total orders" value={companyOrders.length} description="Assigned to this company" />
-        <StatCard title="Pending responses" value={pendingOrders.length} description="Awaiting your decision" />
-        <StatCard title="Accepted orders" value={acceptedOrders.length} description="Approved for fulfilment" />
-        <StatCard title="Rejected orders" value={rejectedOrders.length} description="Orders not accepted" />
+        <StatCard
+          title="Total orders"
+          value={companyOrders.length}
+          description="Assigned to this company"
+        />
+        <StatCard
+          title="Pending responses"
+          value={pendingOrders.length}
+          description="Awaiting your decision"
+        />
+        <StatCard
+          title="Accepted orders"
+          value={acceptedOrders.length}
+          description="Approved for fulfilment"
+        />
+        <StatCard
+          title="Rejected orders"
+          value={rejectedOrders.length}
+          description="Orders not accepted"
+        />
       </div>
 
       <section className="space-y-4">
@@ -1098,7 +1096,7 @@ function SupplierPortal({ orders, setOrders, onView, comparisonData }) {
                 </p>
                 <h3 className="mt-1 text-lg font-bold">{order.number}</h3>
                 <p className="mt-1 text-sm text-slate-500">
-                  {order.date} · {order.customer}
+                  {order.date} · {order.customer || "Created by warehouse"}
                 </p>
               </div>
 
@@ -1109,13 +1107,6 @@ function SupplierPortal({ orders, setOrders, onView, comparisonData }) {
                 </span>
               </div>
             </div>
-
-            {order.replacesOrderNumber && (
-              <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">
-                This is a replacement for purchase order{" "}
-                <strong>{order.replacesOrderNumber}</strong>.
-              </div>
-            )}
 
             <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div>
@@ -1128,11 +1119,15 @@ function SupplierPortal({ orders, setOrders, onView, comparisonData }) {
               </div>
               <div>
                 <p className="text-xs text-slate-500">Unit price</p>
-                <p className="mt-1 text-sm font-semibold">{currency(order.unitPrice)}</p>
+                <p className="mt-1 text-sm font-semibold">
+                  {currency(order.unitPrice)}
+                </p>
               </div>
               <div>
                 <p className="text-xs text-slate-500">Total value</p>
-                <p className="mt-1 text-sm font-semibold">{currency(order.value)}</p>
+                <p className="mt-1 text-sm font-semibold">
+                  {currency(order.value)}
+                </p>
               </div>
             </div>
 
@@ -1170,16 +1165,21 @@ function SupplierPortal({ orders, setOrders, onView, comparisonData }) {
                 <p className="mt-1 text-xs text-slate-500">
                   Update the latest status of this delivery.
                 </p>
+
                 <label className="mt-4 block text-sm font-semibold">
                   Delivery status
                 </label>
                 <select
                   value={order.trackingStatus}
-                  onChange={(e) => updateTracking(order.number, e.target.value)}
+                  onChange={(e) =>
+                    updateTracking(order.number, e.target.value)
+                  }
                   className="mt-2 w-full max-w-sm rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm"
                 >
                   {trackingSteps.map((step) => (
-                    <option key={step}>{step}</option>
+                    <option key={step} value={step}>
+                      {step}
+                    </option>
                   ))}
                 </select>
               </div>
@@ -1207,6 +1207,7 @@ function SupplierPortal({ orders, setOrders, onView, comparisonData }) {
             <p className="mt-2 text-sm text-slate-500">
               Please explain why you cannot accept this order.
             </p>
+
             <label className="mt-5 block text-sm font-semibold">
               Rejection reason
             </label>
@@ -1218,6 +1219,7 @@ function SupplierPortal({ orders, setOrders, onView, comparisonData }) {
               rows={4}
               className="mt-2 w-full rounded-lg border border-slate-200 p-3 text-sm outline-none focus:border-blue-500"
             />
+
             <div className="mt-5 flex justify-end gap-3">
               <button
                 type="button"
@@ -1241,138 +1243,329 @@ function SupplierPortal({ orders, setOrders, onView, comparisonData }) {
 }
 
 // --------------------------------------------------
-// MAIN COMPONENT
+// MAIN SUPPLIER SELECTION COMPONENT
 // --------------------------------------------------
 
 export default function SupplierSelection() {
   const { currentUser } = useAuth();
-  const role = currentUser?.role;
 
   const [comparisonData, setComparisonData] = useState([]);
-  const [comparisonLoading, setComparisonLoading] = useState(true);
-  const [comparisonError, setComparisonError] = useState("");
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const [orders, setOrders] = useState(loadOrders);
-  const [modalOrder, setModalOrder] = useState(null);
-  const [preferredSupplier, setPreferredSupplier] = useState("");
-  const [isReplacement, setIsReplacement] = useState(false);
   const [selectedOrderNumber, setSelectedOrderNumber] = useState(null);
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [selectedOrderForCreation, setSelectedOrderForCreation] = useState(null);
+  const [selectedSupplierForCreation, setSelectedSupplierForCreation] = useState("");
+  const [isReplacementCreation, setIsReplacementCreation] = useState(false);
 
-  useEffect(() => {
-    const fetchComparisonData = async () => {
-      try {
-        setComparisonLoading(true);
-        setComparisonError("");
+  const [createdOrderMap, setCreatedOrderMap] = useState(() => {
+    try {
+      return JSON.parse(
+        localStorage.getItem("intellistock_created_order_map") || "{}"
+      );
+    } catch {
+      return {};
+    }
+  });
 
-        const data = await getSupplierComparisons();
+  const role = currentUser?.role;
 
-        if (!Array.isArray(data)) {
-          throw new Error("Invalid supplier comparison response");
+  // --------------------------------------------------
+  // LOAD PURCHASE ORDERS AND ITEMS FROM NEON
+  // --------------------------------------------------
+
+  const refreshOrders = async () => {
+    const purchaseOrders = await getPurchaseOrders();
+
+    const mappedOrders = await Promise.all(
+      purchaseOrders.map(async (po) => {
+        let items = [];
+
+        try {
+          items = await getPurchaseOrderItems(po.poId);
+        } catch (itemError) {
+          console.error(
+            `Could not load items for ${po.poId}:`,
+            itemError
+          );
         }
 
-        setComparisonData(data);
-      } catch (error) {
-        console.error("Supplier comparison loading error:", error);
-        setComparisonError(
-          "Unable to load supplier comparison data from the database."
+        const firstItem = items[0];
+
+        const supplierName =
+          po.supplier?.companyName ||
+          po.supplier?.supplierName ||
+          po.supplier?.name ||
+          po.supplierId ||
+          "Unknown supplier";
+
+        const productName =
+          firstItem?.product?.productName ||
+          firstItem?.product?.name ||
+          firstItem?.productName ||
+          firstItem?.product?.productId ||
+          firstItem?.productId ||
+          "Product";
+
+        const rawStatus = String(po.status || "").toUpperCase();
+
+        let approvalStatus = "Pending";
+
+        if (rawStatus === "REJECTED") {
+          approvalStatus = "Rejected";
+        } else if (
+          ["ACCEPTED", "PARTIALLY_RECEIVED", "CLOSED"].includes(rawStatus)
+        ) {
+          approvalStatus = "Accepted";
+        }
+
+        let trackingStatus = "Pending";
+
+        if (rawStatus === "CLOSED") {
+          trackingStatus = "Delivered";
+        } else if (rawStatus === "PARTIALLY_RECEIVED") {
+          trackingStatus = "In transit";
+        } else if (rawStatus === "ACCEPTED") {
+          trackingStatus = "Accepted";
+        }
+
+        const itemTotal = items.reduce(
+          (sum, item) => sum + Number(item.subtotal || 0),
+          0
+        );
+
+        const orderTotal =
+          Number(po.totalAmount) > 0
+            ? Number(po.totalAmount)
+            : itemTotal;
+
+        const totalQuantity = items.reduce(
+          (sum, item) => sum + Number(item.orderedQuantity || 0),
+          0
+        );
+
+        return {
+          id: po.poId,
+          number: po.poId,
+          supplier: supplierName,
+          supplierId:
+            po.supplier?.supplierId || po.supplierId || "",
+
+          itemName: productName,
+          quantity: totalQuantity,
+          unitPrice: Number(firstItem?.unitPrice || 0),
+          value: orderTotal,
+
+          date: po.orderDate
+            ? new Date(po.orderDate).toLocaleDateString()
+            : "",
+
+          expectedDelivery: po.expectedDeliveryDate || "",
+          approvalStatus,
+          trackingStatus,
+          rejectionReason: po.rejectionReason || "",
+          replacesOrderNumber: null,
+          customer: po.createdBy || "Warehouse",
+          rawStatus,
+          items,
+          originalData: po,
+        };
+      })
+    );
+
+    // Preserve supplier portal changes in the current session.
+    setOrders((previousOrders) => {
+      return mappedOrders.map((newOrder) => {
+        const previousOrder = previousOrders.find(
+          (oldOrder) => oldOrder.number === newOrder.number
+        );
+
+        if (
+          previousOrder &&
+          ["Accepted", "Rejected"].includes(previousOrder.approvalStatus) &&
+          newOrder.rawStatus === "SENT"
+        ) {
+          return {
+            ...newOrder,
+            approvalStatus: previousOrder.approvalStatus,
+            trackingStatus: previousOrder.trackingStatus,
+            rejectionReason: previousOrder.rejectionReason,
+          };
+        }
+
+        return newOrder;
+      });
+    });
+  };
+
+  // --------------------------------------------------
+  // INITIAL DATA LOADING
+  // --------------------------------------------------
+
+  useEffect(() => {
+    const loadData = async () => {
+      try {
+        setLoading(true);
+        setError("");
+
+        const comparisons = await getSupplierComparisons();
+        setComparisonData(comparisons);
+
+        await refreshOrders();
+      } catch (err) {
+        console.error("Error loading supplier selection data:", err);
+        setError(
+          err.message || "Unable to load supplier and purchase order data."
         );
       } finally {
-        setComparisonLoading(false);
+        setLoading(false);
       }
     };
 
-    fetchComparisonData();
+    loadData();
   }, []);
 
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(orders));
-  }, [orders]);
+  const selectedOrder = orders.find(
+    (order) => order.number === selectedOrderNumber
+  );
 
-  const createOrder = (details) => {
-    const year = new Date().getFullYear();
+  // --------------------------------------------------
+  // OPEN CREATE PURCHASE ORDER MODAL
+  // --------------------------------------------------
 
-    const highestNumber = orders.reduce((highest, order) => {
-      const match = order.number.match(/PO-\d{4}-(\d+)/);
-      return match ? Math.max(highest, Number(match[1])) : highest;
-    }, 0);
-
-    const newOrder = {
-      ...details,
-      number: `PO-${year}-${String(highestNumber + 1).padStart(3, "0")}`,
-      approvalStatus: "Pending",
-      rejectionReason: "",
-      trackingStatus: "Pending",
-      date: new Date().toLocaleDateString("en-GB"),
-      customer: "Customer account",
-      replacesOrderNumber: details.replacesOrderNumber || null,
-    };
-
-    setOrders((previous) => [newOrder, ...previous]);
-    setModalOrder(null);
-    setPreferredSupplier("");
-    setIsReplacement(false);
-    setSelectedOrderNumber(null);
+  const openCreateModal = (order, supplierName) => {
+    setSelectedOrderForCreation(order);
+    setSelectedSupplierForCreation(supplierName || "");
+    setIsReplacementCreation(false);
+    setShowCreateModal(true);
   };
 
-  const openCreateOrder = (order, supplierName) => {
-    setModalOrder(order);
-    setPreferredSupplier(supplierName || "");
-    setIsReplacement(false);
+  const handleCreateReplacement = (order, supplierName) => {
+    setSelectedOrderForCreation(order);
+    setSelectedSupplierForCreation(supplierName || "");
+    setIsReplacementCreation(true);
+    setShowCreateModal(true);
   };
 
-  const openReplacementOrder = (rejectedOrder, supplierName) => {
-    const alreadyReplaced = orders.some(
-      (order) => order.replacesOrderNumber === rejectedOrder.number
-    );
+  const closeCreateModal = () => {
+    if (isSubmitting) return;
 
-    if (alreadyReplaced) {
-      alert("A replacement order has already been created for this PO.");
-      return;
+    setShowCreateModal(false);
+    setSelectedOrderForCreation(null);
+    setSelectedSupplierForCreation("");
+    setIsReplacementCreation(false);
+  };
+
+  // --------------------------------------------------
+  // CREATE PURCHASE ORDER IN NEON
+  // --------------------------------------------------
+
+  const handleCreatePurchaseOrder = async (details) => {
+    try {
+      setIsSubmitting(true);
+
+      const createdPurchaseOrder = await createPurchaseOrder({
+        supplierId: details.supplierId,
+        createdByEmail: details.createdByEmail,
+        expectedDeliveryDate: null,
+        items: [
+          {
+            productId: details.productId,
+            orderedQuantity: details.quantity,
+            unitPrice: details.unitPrice,
+          },
+        ],
+      });
+
+      if (!createdPurchaseOrder?.poId) {
+        throw new Error(
+          "The backend did not return a purchase order ID."
+        );
+      }
+
+      // Link the source order to the newly created PO in local UI storage.
+      if (selectedOrderForCreation?.number) {
+        const updatedMap = {
+          ...createdOrderMap,
+          [selectedOrderForCreation.number]: createdPurchaseOrder.poId,
+        };
+
+        localStorage.setItem(
+          "intellistock_created_order_map",
+          JSON.stringify(updatedMap)
+        );
+
+        setCreatedOrderMap(updatedMap);
+      }
+
+      await refreshOrders();
+
+      setShowCreateModal(false);
+      setSelectedOrderForCreation(null);
+      setSelectedSupplierForCreation("");
+      setIsReplacementCreation(false);
+
+      alert(
+        `Purchase order ${createdPurchaseOrder.poId} created successfully!`
+      );
+    } catch (err) {
+      console.error("Purchase order creation failed:", err);
+      alert(err.message || "Failed to create purchase order.");
+    } finally {
+      setIsSubmitting(false);
     }
+  };
 
-    setModalOrder(rejectedOrder);
-    setPreferredSupplier(supplierName || "");
-    setIsReplacement(true);
+  // --------------------------------------------------
+  // VIEW ORDER DETAILS
+  // --------------------------------------------------
+
+  const handleViewOrder = (order) => {
+    setSelectedOrderNumber(order.number);
+  };
+
+  const handleCloseDetails = () => {
     setSelectedOrderNumber(null);
   };
 
-  const closeModal = () => {
-    setModalOrder(null);
-    setPreferredSupplier("");
-    setIsReplacement(false);
-  };
+  // --------------------------------------------------
+  // ACCESS CONTROL AND PAGE STATES
+  // --------------------------------------------------
 
-  if (role !== "Supplier" && role !== "Warehouse Manager") {
+  if (!currentUser) {
     return (
-      <div className="rounded-xl border border-slate-200 bg-white p-6">
-        <h1 className="text-xl font-bold">Access unavailable</h1>
-        <p className="mt-2 text-sm text-slate-500">
-          Your current role cannot access this procurement workspace.
-        </p>
+      <div className="p-6">
+        Please log in to access Supplier Selection.
       </div>
     );
   }
 
-  if (comparisonLoading) {
+  if (!["Warehouse Manager", "Supplier"].includes(role)) {
     return (
-      <div className="rounded-xl border border-slate-200 bg-white p-6">
-        <p className="text-sm text-slate-500">
-          Loading supplier comparison data from Neon database...
-        </p>
+      <div className="p-6">
+        You do not have permission to access Supplier Selection.
       </div>
     );
   }
 
-  if (comparisonError) {
+  if (loading) {
     return (
-      <div className="rounded-xl border border-red-200 bg-red-50 p-6">
-        <h2 className="font-bold text-red-700">
-          Supplier comparison loading failed
-        </h2>
-        <p className="mt-2 text-sm text-red-600">{comparisonError}</p>
+      <div className="p-6">
+        Loading supplier and purchase order data...
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="p-6">
+        <p className="text-red-600">{error}</p>
         <button
           onClick={() => window.location.reload()}
-          className="mt-4 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white"
+          className="mt-4 rounded-lg bg-blue-600 px-4 py-2 text-white"
         >
           Retry
         </button>
@@ -1380,52 +1573,59 @@ export default function SupplierSelection() {
     );
   }
 
-  const selectedOrder = orders.find(
-    (order) => order.number === selectedOrderNumber
-  );
-
   if (selectedOrder) {
     return (
       <OrderDetails
         order={selectedOrder}
         orders={orders}
-        onBack={() => setSelectedOrderNumber(null)}
-        onCreateReplacement={openReplacementOrder}
+        onBack={handleCloseDetails}
+        onCreateReplacement={handleCreateReplacement}
       />
     );
   }
 
-  if (role === "Supplier") {
+  // --------------------------------------------------
+  // WAREHOUSE MANAGER VIEW
+  // --------------------------------------------------
+
+  if (role === "Warehouse Manager") {
     return (
-      <SupplierPortal
-        orders={orders}
-        setOrders={setOrders}
-        comparisonData={comparisonData}
-        onView={(order) => setSelectedOrderNumber(order.number)}
-      />
+      <>
+        <ManagerPortal
+          comparisonData={comparisonData}
+          orders={orders}
+          onView={handleViewOrder}
+          onCreateFromOrder={openCreateModal}
+          onCreateReplacement={handleCreateReplacement}
+          createdOrderMap={createdOrderMap}
+        />
+
+        {showCreateModal && selectedOrderForCreation && (
+          <CreateOrderModal
+            sourceOrder={selectedOrderForCreation}
+            preferredSupplier={selectedSupplierForCreation}
+            comparisonData={comparisonData}
+            currentUserEmail={currentUser.email}
+            isSubmitting={isSubmitting}
+            isReplacement={isReplacementCreation}
+            onClose={closeCreateModal}
+            onSubmit={handleCreatePurchaseOrder}
+          />
+        )}
+      </>
     );
   }
+
+  // --------------------------------------------------
+  // SUPPLIER VIEW
+  // --------------------------------------------------
 
   return (
-    <>
-      <ManagerPortal
-        orders={orders}
-        comparisonData={comparisonData}
-        onCreateFromOrder={openCreateOrder}
-        onCreateReplacement={openReplacementOrder}
-        onView={(order) => setSelectedOrderNumber(order.number)}
-      />
-
-      {modalOrder && (
-        <CreateOrderModal
-          sourceOrder={modalOrder}
-          comparisonData={comparisonData}
-          preferredSupplier={preferredSupplier}
-          isReplacement={isReplacement}
-          onClose={closeModal}
-          onSubmit={createOrder}
-        />
-      )}
-    </>
+    <SupplierPortal
+      orders={orders}
+      setOrders={setOrders}
+      comparisonData={comparisonData}
+      onView={handleViewOrder}
+    />
   );
 }
