@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { fetchInventoryProducts } from '../api/StockMovementApi'
+import { createScenario, fetchScenarios } from '../api/ScenarioApi'
 
 /*
 WHAT-IF SIMULATOR PAGE
@@ -10,13 +11,13 @@ delays, and safety-stock adjustments to evaluate stockout risks and reorder impa
 
 // Fallback demo data and baseline demand/lead-time parameters per SKU.
 const PRODUCTS = [
-  { id: 'SKU-1001', name: 'Premium Arabica Coffee', dailyDemand: 30, leadTime: 5, stock: 1280, deviation: 8 },
-  { id: 'SKU-1002', name: 'Organic Green Tea', dailyDemand: 20, leadTime: 5, stock: 185, deviation: 6 },
-  { id: 'SKU-1003', name: 'Wholegrain Crackers', dailyDemand: 15, leadTime: 6, stock: 740, deviation: 5 },
-  { id: 'SKU-1004', name: 'Almond Milk 1L', dailyDemand: 18, leadTime: 4, stock: 92, deviation: 5 },
-  { id: 'SKU-1005', name: 'Dark Chocolate 70%', dailyDemand: 10, leadTime: 5, stock: 360, deviation: 3 },
-  { id: 'SKU-1006', name: 'Oat Cookies', dailyDemand: 12, leadTime: 6, stock: 214, deviation: 4 },
-  { id: 'SKU-1007', name: 'Sparkling Water', dailyDemand: 25, leadTime: 4, stock: 980, deviation: 7 },
+  { id: 'SKU-1001', name: 'Premium Arabica Coffee', dailyDemand: 30, leadTime: 5, stock: 1280, deviation: 8, unitPrice: 1850 },
+  { id: 'SKU-1002', name: 'Organic Green Tea', dailyDemand: 20, leadTime: 5, stock: 185, deviation: 6, unitPrice: 1200 },
+  { id: 'SKU-1003', name: 'Wholegrain Crackers', dailyDemand: 15, leadTime: 6, stock: 740, deviation: 5, unitPrice: 650 },
+  { id: 'SKU-1004', name: 'Almond Milk 1L', dailyDemand: 18, leadTime: 4, stock: 92, deviation: 5, unitPrice: 890 },
+  { id: 'SKU-1005', name: 'Dark Chocolate 70%', dailyDemand: 10, leadTime: 5, stock: 360, deviation: 3, unitPrice: 950 },
+  { id: 'SKU-1006', name: 'Oat Cookies', dailyDemand: 12, leadTime: 6, stock: 214, deviation: 4, unitPrice: 540 },
+  { id: 'SKU-1007', name: 'Sparkling Water', dailyDemand: 25, leadTime: 4, stock: 980, deviation: 7, unitPrice: 320 },
 ]
 
 const PRODUCT_DEFAULTS_BY_SKU = Object.fromEntries(
@@ -65,6 +66,7 @@ function mergeLiveInventory(apiRows) {
         leadTime: defaults.leadTime ?? 5,
         stock: available,
         deviation: defaults.deviation ?? 5,
+        unitPrice: defaults.unitPrice ?? 1000,
       })
     }
   }
@@ -165,6 +167,14 @@ function downloadCSV(filename, rows) {
 export default function WhatIfSimulator() {
   const [products, setProducts] = useState(PRODUCTS)
   const [isLiveData, setIsLiveData] = useState(false)
+  const [savedScenarios, setSavedScenarios] = useState([])
+  const [activeScenarioId, setActiveScenarioId] = useState('')
+  const [isSaveOpen, setIsSaveOpen] = useState(false)
+  const [scenarioName, setScenarioName] = useState('')
+  const [scenarioDescription, setScenarioDescription] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [feedback, setFeedback] = useState(null)
+
   const [selectedProduct, setSelectedProduct] = useState(DEFAULTS.product)
   const [period, setPeriod] = useState(DEFAULTS.period)
   const [demandChange, setDemandChange] = useState(DEFAULTS.demandChange)
@@ -174,7 +184,7 @@ export default function WhatIfSimulator() {
   useEffect(() => {
     let ignore = false
 
-    async function loadProducts() {
+    async function loadInitialData() {
       try {
         const apiRows = await fetchInventoryProducts()
         if (!ignore && Array.isArray(apiRows) && apiRows.length > 0) {
@@ -184,9 +194,18 @@ export default function WhatIfSimulator() {
       } catch {
         // Keep demo fallback data if backend is unavailable.
       }
+
+      try {
+        const scenarios = await fetchScenarios()
+        if (!ignore && Array.isArray(scenarios)) {
+          setSavedScenarios(scenarios)
+        }
+      } catch {
+        // Ignore if scenarios endpoint is offline.
+      }
     }
 
-    loadProducts()
+    loadInitialData()
     return () => {
       ignore = true
     }
@@ -226,7 +245,93 @@ export default function WhatIfSimulator() {
   const reorderDifference =
     scenario.reorderCount - baseline.reorderCount
 
+  function handleSelectSavedScenario(scenarioId) {
+    setActiveScenarioId(scenarioId)
+    setFeedback(null)
+    if (!scenarioId) return
+
+    const found = savedScenarios.find((s) => s.scenarioId === scenarioId)
+    if (!found) return
+
+    let nextDemand = 0
+    let nextLeadTime = 0
+    let nextService = 95
+
+    for (const p of found.parameters || []) {
+      if (p.parameterName === 'DEMAND_MULTIPLIER') {
+        nextDemand = Math.round((Number(p.simulatedValue) - 1) * 100)
+      } else if (p.parameterName === 'LEAD_TIME_CHANGE_DAYS') {
+        nextLeadTime = Math.round(Number(p.simulatedValue))
+      } else if (p.parameterName === 'LEAD_TIME_DAYS') {
+        nextLeadTime = Math.round(Number(p.simulatedValue) - Number(p.baselineValue))
+      } else if (p.parameterName === 'SERVICE_LEVEL_PERCENT') {
+        const candidate = Math.round(Number(p.simulatedValue))
+        if ([90, 95, 99].includes(candidate)) nextService = candidate
+      }
+    }
+
+    setSelectedProduct('all')
+    setDemandChange(Math.max(-50, Math.min(100, nextDemand)))
+    setLeadTimeChange(Math.max(-5, Math.min(10, nextLeadTime)))
+    setServiceLevel(nextService)
+  }
+
+  async function handleSaveScenario(e) {
+    e.preventDefault()
+    if (!scenarioName.trim()) return
+
+    setSaving(true)
+    setFeedback(null)
+
+    const periodDays = PERIODS[period]
+    const resultItems = scenario.rows.map((row) => {
+      const periodDemand = row.dailyDemand * periodDays
+      const holdingCost = Math.round(row.safetyStock * row.unitPrice * 0.05)
+      const shortfall = Math.max(0, periodDemand - row.stock)
+      const shortageCost = Math.round(shortfall * row.unitPrice * 0.25)
+      const procurementCost = Math.round(periodDemand * row.unitPrice)
+      const totalCost = holdingCost + shortageCost + procurementCost
+      const riskScore = Number(
+        Math.min(0.99, Math.max(0.02, row.reorderPoint / Math.max(1, row.stock + row.reorderPoint))).toFixed(2)
+      )
+
+      return {
+        productId: row.id,
+        simulatedHoldingCost: holdingCost,
+        simulatedShortageCost: shortageCost,
+        simulatedProcurementCost: procurementCost,
+        simulatedTotalCost: totalCost,
+        stockoutRiskScore: riskScore,
+      }
+    })
+
+    try {
+      const created = await createScenario({
+        scenarioName: scenarioName.trim(),
+        description: scenarioDescription.trim() || null,
+        productId: selectedProduct,
+        demandChangePercent: demandChange,
+        leadTimeChangeDays: leadTimeChange,
+        serviceLevelPercent: serviceLevel,
+        results: resultItems,
+      })
+
+      setSavedScenarios((prev) => [created, ...prev])
+      setActiveScenarioId(created.scenarioId)
+      setScenarioName('')
+      setScenarioDescription('')
+      setIsSaveOpen(false)
+      setFeedback({ type: 'success', text: `Saved scenario "${created.scenarioName}" (${created.scenarioId}) to database.` })
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.message || 'Could not save scenario.' })
+    } finally {
+      setSaving(false)
+    }
+  }
+
   function resetScenario() {
+    setActiveScenarioId('')
+    setFeedback(null)
     setSelectedProduct(DEFAULTS.product)
     setPeriod(DEFAULTS.period)
     setDemandChange(DEFAULTS.demandChange)
@@ -299,14 +404,85 @@ export default function WhatIfSimulator() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={exportResults}
-          className="bg-[#1677ff] hover:bg-[#0958d9] text-white px-4 py-2 rounded-lg text-xs font-semibold transition-colors shadow-sm cursor-pointer"
-        >
-          Export results
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {isLiveData && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsSaveOpen((prev) => !prev)
+                setFeedback(null)
+              }}
+              className="border border-gray-200 bg-white hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg text-xs font-semibold transition-colors shadow-xs cursor-pointer"
+            >
+              {isSaveOpen ? 'Cancel save' : 'Save scenario'}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={exportResults}
+            className="bg-[#1677ff] hover:bg-[#0958d9] text-white px-4 py-2 rounded-lg text-xs font-semibold transition-colors shadow-sm cursor-pointer"
+          >
+            Export results
+          </button>
+        </div>
       </div>
+
+      {/* FEEDBACK BANNER */}
+      {feedback && (
+        <div
+          className={`text-xs font-medium px-4 py-3 rounded-xl border ${
+            feedback.type === 'success'
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              : 'bg-rose-50 text-rose-700 border-rose-200'
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+
+      {/* INLINE SAVE SCENARIO FORM */}
+      {isSaveOpen && (
+        <form
+          onSubmit={handleSaveScenario}
+          className="bg-white border border-[#1677ff]/30 rounded-2xl p-5 shadow-sm flex flex-col md:flex-row md:items-end gap-4"
+        >
+          <div className="flex-1">
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Scenario name
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="e.g., Monsoon Supply Delay +25% Surge"
+              value={scenarioName}
+              onChange={(e) => setScenarioName(e.target.value)}
+              className="w-full border border-gray-200 rounded-lg px-3.5 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#1677ff]"
+            />
+          </div>
+
+          <div className="flex-1">
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Notes (optional)
+            </label>
+            <input
+              type="text"
+              placeholder="Short description of assumptions"
+              value={scenarioDescription}
+              onChange={(e) => setScenarioDescription(e.target.value)}
+              className="w-full border border-gray-200 rounded-lg px-3.5 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#1677ff]"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={saving}
+            className="bg-[#1677ff] hover:bg-[#0958d9] disabled:opacity-60 text-white px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+          >
+            {saving ? 'Saving...' : 'Confirm & Save'}
+          </button>
+        </form>
+      )}
 
       {/* SCENARIO CONFIGURATION */}
       <section className="bg-white border border-gray-200 rounded-2xl p-6 sm:p-7 shadow-sm">
@@ -320,13 +496,31 @@ export default function WhatIfSimulator() {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={resetScenario}
-            className="self-start sm:self-auto border border-gray-200 rounded-lg px-3.5 py-2 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-600 transition-colors cursor-pointer"
-          >
-            Reset scenario
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {savedScenarios.length > 0 && (
+              <select
+                value={activeScenarioId}
+                onChange={(e) => handleSelectSavedScenario(e.target.value)}
+                aria-label="Load saved scenario"
+                className="border border-gray-200 rounded-lg px-3 py-2 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#1677ff] cursor-pointer"
+              >
+                <option value="">Load saved scenario...</option>
+                {savedScenarios.map((item) => (
+                  <option key={item.scenarioId} value={item.scenarioId}>
+                    {item.scenarioName} ({item.scenarioId})
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <button
+              type="button"
+              onClick={resetScenario}
+              className="border border-gray-200 rounded-lg px-3.5 py-2 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-600 transition-colors cursor-pointer"
+            >
+              Reset scenario
+            </button>
+          </div>
         </div>
 
         {/* ROW 1: PRODUCT SCOPE & SIMULATION PERIOD */}
