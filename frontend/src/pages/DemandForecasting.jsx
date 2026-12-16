@@ -1,21 +1,12 @@
-
-import { useState } from 'react'
-
+import { useEffect, useState } from 'react'
 import Card from '../components/Card'
+import ForecastRunBar from '../components/ForecastRunBar'
 import Tabs from '../components/Tabs'
-
-import usePersistentState from '../hooks/usePersistentState'
-
+import { listProducts } from '../services/forecastApi'
+import { contextEvents } from '../data/forecastData'
 import BusinessContextTab from './forecasting/BusinessContextTab'
 import DashboardTab from './forecasting/DashboardTab'
-import ModelManagementTab from './forecasting/ModelManagementTab'
-import ForecastHistoryTab from './forecasting/ForecastHistoryTab'
-import ForecastScheduleTab from './forecasting/ForecastScheduleTab'
-import ForecastApprovalTab from './forecasting/ForecastApprovalTab'
-import DemandAlertsTab from './forecasting/DemandAlertsTab'
-
-import { contextEvents } from '../data/forecastData'
-import { initialSales } from '../data/importData'
+import ModelsTab from './forecasting/ModelsTab'
 
 const TABS = [
   'Dashboard',
@@ -29,27 +20,21 @@ const TABS = [
 
 export default function DemandForecasting() {
   const [activeTab, setActiveTab] = useState('Dashboard')
+  const [events, setEvents] = useState(contextEvents)
+  const [products, setProducts] = useState([])
 
-  const [events, setEvents] = usePersistentState(
-    'is_business_context_events',
-    contextEvents
-  )
-
-  const [sales] = usePersistentState(
-    'is_sales',
-    initialSales
-  )
+  useEffect(() => {
+    listProducts()
+      .then(setProducts)
+      .catch((error) => {
+        console.error('Failed to load products:', error)
+      })
+  }, [])
 
   const addEvent = (event) => {
     setEvents((current) => [
-      {
-        ...event,
-        id: `event-${Date.now()}-${Math.random()
-          .toString(36)
-          .slice(2, 7)}`,
-        createdAt: new Date().toISOString(),
-      },
       ...current,
+      { ...event, id: Date.now() },
     ])
   }
 
@@ -60,7 +45,8 @@ export default function DemandForecasting() {
   }
 
   return (
-    <div className="space-y-4">
+    <>
+      <ForecastRunBar />
 
       <Tabs
         tabs={TABS}
@@ -70,7 +56,6 @@ export default function DemandForecasting() {
 
       {activeTab === 'Dashboard' && (
         <DashboardTab
-          sales={sales}
           events={events}
           onGoToApproval={() => setActiveTab('Approval')}
         />
@@ -81,29 +66,19 @@ export default function DemandForecasting() {
           events={events}
           onAdd={addEvent}
           onRemove={removeEvent}
+          products={products}
         />
       )}
 
-      {activeTab === 'Models' && (
-        <ModelManagementTab sales={sales} />
-      )}
+      {activeTab === 'Models' && <ModelsTab />}
 
-      {activeTab === 'History' && (
-        <ForecastHistoryTab sales={sales} />
+      {!['Dashboard', 'Business Context', 'Models'].includes(activeTab) && (
+        <Card title={activeTab}>
+          <p className="text-[#718096]">
+            This tab will be built later.
+          </p>
+        </Card>
       )}
-
-      {activeTab === 'Schedule' && (
-        <ForecastScheduleTab sales={sales} />
-      )}
-
-      {activeTab === 'Approval' && (
-        <ForecastApprovalTab sales={sales} />
-      )}
-
-      {activeTab === 'Alerts' && (
-        <DemandAlertsTab sales={sales} />
-      )}
-
-    </div>
+    </>
   )
 }
