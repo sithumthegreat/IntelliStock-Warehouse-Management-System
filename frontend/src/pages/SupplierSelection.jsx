@@ -6,6 +6,10 @@ import {
   getPurchaseOrders,
   getPurchaseOrderItems,
   createPurchaseOrder,
+  createReplacementPurchaseOrder,
+  acceptPurchaseOrder,
+  rejectPurchaseOrder,
+  updatePurchaseOrderTracking,
 } from "../api/purchaseOrderApi";
 
 const trackingSteps = ["Accepted", "In transit", "Delivered"];
@@ -291,11 +295,13 @@ function CreateOrderModal({
     ),
   ];
 
-  const availableProducts = [
-    ...new Set(
-      comparisonData.map((item) => item.productName).filter(Boolean)
-    ),
-  ];
+  const availableProducts = isReplacement
+    ? [sourceOrder?.itemName].filter(Boolean)
+    : [
+        ...new Set(
+          comparisonData.map((item) => item.productName).filter(Boolean)
+        ),
+      ];
 
   const initialSupplier =
     availableSuppliers.find((name) => name === preferredSupplier) ||
@@ -365,9 +371,7 @@ function CreateOrderModal({
       value: total,
       createdByEmail: currentUserEmail,
       sourceOrderNumber: sourceOrder?.number,
-      replacesOrderNumber: isReplacement
-        ? sourceOrder?.number
-        : null,
+      replacesOrderNumber: isReplacement ? sourceOrder?.number : null,
     });
   };
 
@@ -498,7 +502,7 @@ function CreateOrderModal({
 
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
               {isReplacement
-                ? "This creates a new purchase order in Neon. The relationship to the rejected order is not stored in the current database schema."
+                ? "This creates a replacement purchase order in Neon and permanently links it to the rejected original order."
                 : "This purchase order will be created in Neon and sent to the selected supplier with SENT status."}
             </div>
           </div>
@@ -616,23 +620,32 @@ function OrderDetails({ order, orders, onBack, onCreateReplacement }) {
           ))}
         </div>
 
+        {order.approvalStatus === "Rejected" && !replacement && (
+          <div className="mt-7 border-t border-slate-100 pt-5">
+            <button
+              onClick={() => onCreateReplacement(order)}
+              className="rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-700"
+            >
+              Create replacement order
+            </button>
+          </div>
+        )}
+
+        {order.approvalStatus === "Rejected" && replacement && (
+          <p className="mt-6 rounded-lg bg-slate-50 p-4 text-sm text-slate-600">
+            A replacement order has already been created for this purchase
+            order.
+          </p>
+        )}
+
         {order.approvalStatus === "Rejected" && (
-          <div className="mt-6 rounded-lg bg-red-50 p-4">
+          <div className="mt-5 rounded-lg bg-red-50 p-4">
             <p className="text-sm font-bold text-red-700">
-              Supplier rejection reason
+              Rejection reason
             </p>
             <p className="mt-1 text-sm text-red-700">
               {order.rejectionReason || "No reason provided."}
             </p>
-
-            {!replacement && onCreateReplacement && (
-              <button
-                onClick={() => onCreateReplacement(order)}
-                className="mt-4 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
-              >
-                Create replacement order
-              </button>
-            )}
           </div>
         )}
       </section>
@@ -645,239 +658,203 @@ function OrderDetails({ order, orders, onBack, onCreateReplacement }) {
 // --------------------------------------------------
 
 function ManagerPortal({
+  comparisonData,
   orders,
+  onView,
   onCreateFromOrder,
   onCreateReplacement,
-  onView,
-  createdOrderMap,
-  comparisonData,
 }) {
-  const pending = orders.filter(
+  const [selectedProduct, setSelectedProduct] = useState("All products");
+
+  const productOptions = [
+    ...new Set(orders.map((order) => order.itemName).filter(Boolean)),
+  ];
+
+  const filteredOrders =
+    selectedProduct === "All products"
+      ? orders
+      : orders.filter((order) => order.itemName === selectedProduct);
+
+  const pendingCount = orders.filter(
     (order) => order.approvalStatus === "Pending"
   ).length;
 
-  const accepted = orders.filter(
+  const acceptedCount = orders.filter(
     (order) => order.approvalStatus === "Accepted"
   ).length;
 
-  const rejected = orders.filter(
+  const rejectedCount = orders.filter(
     (order) => order.approvalStatus === "Rejected"
   ).length;
 
-  const replacementCount = orders.filter(
-    (order) => order.replacesOrderNumber
+  const deliveredCount = orders.filter(
+    (order) => order.trackingStatus === "Delivered"
   ).length;
 
-  const supplierNames = [
-    ...new Set(comparisonData.map((item) => item.companyName).filter(Boolean)),
-  ];
-
-  const [selectedSuppliers, setSelectedSuppliers] = useState({});
-
-  useEffect(() => {
-    setSelectedSuppliers((previous) => {
-      const updated = { ...previous };
-
-      orders.forEach((order) => {
-        if (!updated[order.number]) {
-          updated[order.number] = supplierNames.includes(order.supplier)
-            ? order.supplier
-            : supplierNames[0] || "";
-        }
-      });
-
-      return updated;
-    });
-  }, [orders, comparisonData]);
-
-  const handleSupplierChange = (orderNumber, supplierName) => {
-    setSelectedSuppliers((previous) => ({
-      ...previous,
-      [orderNumber]: supplierName,
-    }));
-  };
-
-  const createdOrderIds = Object.values(createdOrderMap || {});
-
-  const displayOrders = orders.filter(
-    (order) => !createdOrderMap?.[order.number]
-  );
+  const hasReplacement = (order) =>
+    orders.some(
+      (item) => item.replacesOrderNumber === order.number
+    );
 
   return (
     <div className="space-y-6">
       <div>
-        <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
-          PROCUREMENT WORKSPACE
-        </p>
-        <h1 className="mt-2 text-3xl font-bold text-slate-900">
-          Supplier Selection & Procurement
+        <p className="text-sm text-slate-500">Workspace / Procurement</p>
+        <h1 className="mt-1 text-2xl font-bold text-slate-900">
+          Supplier Selection
         </h1>
-        <p className="mt-2 text-sm text-slate-500">
-          Compare suppliers, create purchase orders and monitor supplier responses.
+        <p className="mt-1 text-sm text-slate-500">
+          Compare suppliers, manage purchase orders and monitor supplier
+          responses.
         </p>
-      </div>
-
-      <div className="grid gap-5 md:grid-cols-4">
-        <StatCard
-          title="Pending responses"
-          value={pending}
-          description="Waiting for supplier action"
-        />
-        <StatCard
-          title="Accepted orders"
-          value={accepted}
-          description="Accepted by suppliers"
-        />
-        <StatCard
-          title="Rejected orders"
-          value={rejected}
-          description="Require follow-up"
-        />
-        <StatCard
-          title="Replacement orders"
-          value={replacementCount}
-          description="Created after rejection"
-        />
       </div>
 
       <SupplierComparison comparisonData={comparisonData} />
 
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          title="Pending responses"
+          value={pendingCount}
+          description="Orders awaiting supplier response"
+        />
+        <StatCard
+          title="Accepted orders"
+          value={acceptedCount}
+          description="Orders accepted by suppliers"
+        />
+        <StatCard
+          title="Rejected orders"
+          value={rejectedCount}
+          description="Orders requiring an alternative supplier"
+        />
+        <StatCard
+          title="Delivered orders"
+          value={deliveredCount}
+          description="Orders marked as delivered"
+        />
+      </section>
+
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="p-5">
-          <h2 className="font-bold text-slate-800">Purchase orders</h2>
-          <p className="mt-1 text-sm text-slate-500">
-            Select suppliers, view orders and create purchase orders.
-          </p>
+        <div className="flex flex-col gap-4 border-b border-slate-100 p-5 md:flex-row md:items-center md:justify-between">
+          <div>
+            <h2 className="text-lg font-bold text-slate-800">
+              Purchase orders
+            </h2>
+            <p className="mt-1 text-sm text-slate-500">
+              Select suppliers, view orders and create replacement orders.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                Filter by product
+              </label>
+              <select
+                value={selectedProduct}
+                onChange={(e) => setSelectedProduct(e.target.value)}
+                className="min-w-[190px] rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+              >
+                <option value="All products">All products</option>
+                {productOptions.map((product) => (
+                  <option key={product} value={product}>
+                    {product}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              onClick={() => onCreateFromOrder(null, "")}
+              className="self-end rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+            >
+              + Create purchase order
+            </button>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1150px] text-left text-sm">
+          <table className="w-full min-w-[1100px] text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase text-slate-500">
               <tr>
-                <th className="px-5 py-4">PO Number</th>
-                <th className="px-5 py-4">Supplier</th>
-                <th className="px-5 py-4">Product</th>
-                <th className="px-5 py-4">Quantity</th>
-                <th className="px-5 py-4">Value</th>
-                <th className="px-5 py-4">Supplier response</th>
-                <th className="px-5 py-4">Tracking</th>
-                <th className="px-5 py-4">Replaces</th>
-                <th className="px-5 py-4">Action</th>
+                <th className="px-4 py-4">PO number</th>
+                <th className="px-4 py-4">Supplier</th>
+                <th className="px-4 py-4">Product</th>
+                <th className="px-4 py-4">Quantity</th>
+                <th className="px-4 py-4">Value</th>
+                <th className="px-4 py-4">Supplier response</th>
+                <th className="px-4 py-4">Tracking</th>
+                <th className="px-4 py-4">Replaces</th>
+                <th className="px-4 py-4">Action</th>
               </tr>
             </thead>
 
-            <tbody>
-              {displayOrders.map((order) => {
-                const replacement = orders.find(
-                  (item) => item.replacesOrderNumber === order.number
-                );
+            <tbody className="divide-y divide-slate-100">
+              {filteredOrders.map((order) => (
+                <tr key={order.number} className="hover:bg-slate-50">
+                  <td className="whitespace-nowrap px-4 py-5 font-semibold text-slate-800">
+                    {order.number}
+                  </td>
 
-                const isRejected = order.approvalStatus === "Rejected";
-                const isCreatedOrder = createdOrderIds.includes(order.number);
+                  <td className="px-4 py-5">
+                    <span className="inline-flex rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium text-slate-700">
+                      {order.supplier}
+                    </span>
+                    <p className="mt-1 text-[10px] text-slate-400">
+                      Supplier locked
+                    </p>
+                  </td>
 
-                return (
-                  <tr
-                    key={order.number}
-                    className="border-t border-slate-100 hover:bg-slate-50"
-                  >
-                    <td className="px-5 py-5 font-bold">{order.number}</td>
+                  <td className="px-4 py-5">{order.itemName}</td>
 
-                    <td className="px-5 py-5">
-                      <select
-                        value={selectedSuppliers[order.number] || ""}
-                        onChange={(e) =>
-                          handleSupplierChange(order.number, e.target.value)
-                        }
-                        className="w-48 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500"
+                  <td className="px-4 py-5">{order.quantity}</td>
+
+                  <td className="whitespace-nowrap px-4 py-5">
+                    {currency(order.value)}
+                  </td>
+
+                  <td className="px-4 py-5">
+                    <StatusBadge status={order.approvalStatus} />
+                  </td>
+
+                  <td className="px-4 py-5">
+                    <StatusBadge status={order.trackingStatus} />
+                  </td>
+
+                  <td className="px-4 py-5 text-slate-500">
+                    {order.replacesOrderNumber || "—"}
+                  </td>
+
+                  <td className="px-4 py-5">
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => onView(order)}
+                        className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                       >
-                        {supplierNames.map((name) => (
-                          <option key={name} value={name}>
-                            {name}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
+                        View
+                      </button>
 
-                    <td className="px-5 py-5">{order.itemName}</td>
-                    <td className="px-5 py-5">{order.quantity}</td>
-
-                    <td className="whitespace-nowrap px-5 py-5">
-                      {currency(order.value)}
-                    </td>
-
-                    <td className="px-5 py-5">
-                      <StatusBadge status={order.approvalStatus} />
-                    </td>
-
-                    <td className="px-5 py-5">
-                      <StatusBadge status={order.trackingStatus} />
-                    </td>
-
-                    <td className="px-5 py-5">
-                      {order.replacesOrderNumber ? (
-                        <span className="text-xs font-semibold text-blue-700">
-                          {order.replacesOrderNumber}
-                        </span>
-                      ) : replacement ? (
-                        <span className="text-xs font-semibold text-emerald-700">
-                          Replaced by {replacement.number}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400">—</span>
-                      )}
-                    </td>
-
-                    <td className="px-5 py-5">
-                      {isCreatedOrder ? (
-                        <button
-                          onClick={() => onView(order)}
-                          className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold hover:bg-slate-100"
-                        >
-                          View
-                        </button>
-                      ) : isRejected ? (
-                        !replacement ? (
+                      {order.approvalStatus === "Rejected" &&
+                        !hasReplacement(order) && (
                           <button
-                            onClick={() =>
-                              onCreateReplacement(
-                                order,
-                                selectedSuppliers[order.number]
-                              )
-                            }
-                            className="whitespace-nowrap rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                            onClick={() => onCreateReplacement(order)}
+                            className="whitespace-nowrap rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700"
                           >
-                            Create replacement
+                            Replace
                           </button>
-                        ) : (
-                          <span className="text-xs text-slate-400">
-                            Replacement created
-                          </span>
-                        )
-                      ) : (
-                        <button
-                          onClick={() =>
-                            onCreateFromOrder(
-                              order,
-                              selectedSuppliers[order.number]
-                            )
-                          }
-                          className="whitespace-nowrap rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-                        >
-                          Create purchase order
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
+                        )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
 
-              {displayOrders.length === 0 && (
+              {filteredOrders.length === 0 && (
                 <tr>
                   <td
                     colSpan="9"
-                    className="px-5 py-10 text-center text-slate-400"
+                    className="px-5 py-10 text-center text-sm text-slate-500"
                   >
-                    No purchase orders available.
+                    No purchase orders found for this product.
                   </td>
                 </tr>
               )}
@@ -885,8 +862,8 @@ function ManagerPortal({
           </table>
         </div>
 
-        <div className="border-t border-slate-100 px-5 py-4 text-sm text-slate-400">
-          {displayOrders.length} purchase orders
+        <div className="border-t border-slate-100 px-5 py-3 text-xs text-slate-400">
+          Showing {filteredOrders.length} of {orders.length} purchase orders
         </div>
       </section>
     </div>
@@ -902,14 +879,19 @@ function SupplierPortal({
   setOrders,
   onView,
   comparisonData,
+  onAcceptOrder,
+  onRejectOrder,
+  onUpdateTracking,
 }) {
+  const [company, setCompany] = useState("");
+  const [rejectionOrder, setRejectionOrder] = useState(null);
+  const [rejectionReason, setRejectionReason] = useState("");
+  const [respondingOrder, setRespondingOrder] = useState(null);
+  const [trackingOrder, setTrackingOrder] = useState(null);
+
   const companies = [
     ...new Set(comparisonData.map((item) => item.companyName).filter(Boolean)),
   ];
-
-  const [company, setCompany] = useState(companies[0] || "");
-  const [rejectionOrder, setRejectionOrder] = useState(null);
-  const [rejectionReason, setRejectionReason] = useState("");
 
   useEffect(() => {
     if (companies.length > 0 && !companies.includes(company)) {
@@ -921,160 +903,109 @@ function SupplierPortal({
     (order) => order.supplier === company
   );
 
-  const pendingOrders = companyOrders.filter(
-    (order) => order.approvalStatus === "Pending"
-  );
-
-  const acceptedOrders = companyOrders.filter(
-    (order) => order.approvalStatus === "Accepted"
-  );
-
-  const rejectedOrders = companyOrders.filter(
-    (order) => order.approvalStatus === "Rejected"
-  );
-
-  const respondToOrder = (number, decision) => {
+  const respondToOrder = async (number, decision) => {
     if (decision === "Rejected") {
       setRejectionOrder(number);
       setRejectionReason("");
       return;
     }
 
-    setOrders((previous) =>
-      previous.map((order) =>
-        order.number === number
-          ? {
-              ...order,
-              approvalStatus: "Accepted",
-              trackingStatus: "Accepted",
-              rejectionReason: "",
-            }
-          : order
-      )
-    );
+    try {
+      setRespondingOrder(number);
+      await onAcceptOrder(number);
+    } catch (error) {
+      alert(error.message || "Unable to accept purchase order.");
+    } finally {
+      setRespondingOrder(null);
+    }
   };
 
-  const confirmRejection = (e) => {
+  const confirmRejection = async (e) => {
     e.preventDefault();
 
     if (!rejectionReason.trim()) {
-      alert("Please provide a reason for rejecting this purchase order.");
+      alert("Please enter a rejection reason.");
       return;
     }
 
-    setOrders((previous) =>
-      previous.map((order) =>
-        order.number === rejectionOrder
-          ? {
-              ...order,
-              approvalStatus: "Rejected",
-              trackingStatus: "Pending",
-              rejectionReason: rejectionReason.trim(),
-            }
-          : order
-      )
-    );
-
-    setRejectionOrder(null);
-    setRejectionReason("");
+    try {
+      setRespondingOrder(rejectionOrder);
+      await onRejectOrder(rejectionOrder, rejectionReason.trim());
+      setRejectionOrder(null);
+      setRejectionReason("");
+    } catch (error) {
+      alert(error.message || "Unable to reject purchase order.");
+    } finally {
+      setRespondingOrder(null);
+    }
   };
 
-  const updateTracking = (number, trackingStatus) => {
-    setOrders((previous) =>
-      previous.map((order) =>
-        order.number === number
-          ? { ...order, trackingStatus }
-          : order
-      )
-    );
+  const updateTracking = async (order, newStatus) => {
+    try {
+      setTrackingOrder(order.number);
+
+      await onUpdateTracking(order.number, newStatus);
+
+      setOrders((previous) =>
+        previous.map((item) =>
+          item.number === order.number
+            ? { ...item, trackingStatus: newStatus }
+            : item
+        )
+      );
+    } catch (error) {
+      alert(error.message || "Unable to update delivery status.");
+    } finally {
+      setTrackingOrder(null);
+    }
   };
 
   return (
     <div className="space-y-6">
       <div>
-        <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
-          SUPPLIER WORKSPACE
-        </p>
-        <h1 className="mt-2 text-3xl font-bold text-slate-900">
+        <p className="text-sm text-slate-500">Workspace / Supplier Portal</p>
+        <h1 className="mt-1 text-2xl font-bold text-slate-900">
           Supplier Portal
         </h1>
-        <p className="mt-2 text-sm text-slate-500">
-          Review orders assigned to your company and manage delivery progress.
+        <p className="mt-1 text-sm text-slate-500">
+          Review purchase orders, respond to orders and update delivery
+          tracking.
         </p>
       </div>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-5">
-        <label className="mb-2 block text-sm font-semibold">
-          Supplier company
-        </label>
+      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="max-w-md">
+          <label className="mb-2 block text-sm font-semibold text-slate-700">
+            Supplier account
+          </label>
 
-        <select
-          value={company}
-          onChange={(e) => setCompany(e.target.value)}
-          className="w-full max-w-md rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm"
-        >
-          {companies.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
+          <select
+            value={company}
+            onChange={(e) => setCompany(e.target.value)}
+            className="w-full rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm"
+          >
+            {companies.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
 
-        <p className="mt-2 text-xs text-slate-400">
-          Demo selector. Supplier acceptance, rejection and tracking changes
-          are currently stored only in frontend state. Backend endpoints are
-          needed to save these actions to Neon.
-        </p>
-      </section>
-
-      {pendingOrders.length > 0 && (
-        <div className="flex items-start gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4">
-          <span className="text-2xl" aria-hidden="true">
-            🔔
-          </span>
-          <div>
-            <h3 className="font-bold text-blue-900">
-              New purchase orders received!
-            </h3>
-            <p className="mt-1 text-sm text-blue-700">
-              You have {pendingOrders.length} purchase order
-              {pendingOrders.length === 1 ? "" : "s"} waiting for your approval.
-              Please review and respond.
-            </p>
-          </div>
+          <p className="mt-2 text-xs text-slate-400">
+            Demo supplier selector. Production supplier access should be
+            determined by authenticated backend permissions.
+          </p>
         </div>
-      )}
-
-      <div className="grid gap-5 md:grid-cols-4">
-        <StatCard
-          title="Total orders"
-          value={companyOrders.length}
-          description="Assigned to this company"
-        />
-        <StatCard
-          title="Pending responses"
-          value={pendingOrders.length}
-          description="Awaiting your decision"
-        />
-        <StatCard
-          title="Accepted orders"
-          value={acceptedOrders.length}
-          description="Approved for fulfilment"
-        />
-        <StatCard
-          title="Rejected orders"
-          value={rejectedOrders.length}
-          description="Orders not accepted"
-        />
-      </div>
+      </section>
 
       <section className="space-y-4">
         <div>
           <h2 className="text-lg font-bold text-slate-800">
-            Orders assigned to {company || "supplier"}
+            Orders assigned to {company}
           </h2>
           <p className="mt-1 text-sm text-slate-500">
-            New and replacement orders appear here when assigned to this supplier.
+            New and replacement orders appear here when assigned to this
+            supplier.
           </p>
         </div>
 
@@ -1096,7 +1027,7 @@ function SupplierPortal({
                 </p>
                 <h3 className="mt-1 text-lg font-bold">{order.number}</h3>
                 <p className="mt-1 text-sm text-slate-500">
-                  {order.date} · {order.customer || "Created by warehouse"}
+                  {order.date} · {order.customer}
                 </p>
               </div>
 
@@ -1108,21 +1039,35 @@ function SupplierPortal({
               </div>
             </div>
 
+            {order.replacesOrderNumber && (
+              <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">
+                This is a replacement for purchase order{" "}
+                <strong>{order.replacesOrderNumber}</strong>.
+              </div>
+            )}
+
             <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <p className="text-xs text-slate-500">Product</p>
-                <p className="mt-1 text-sm font-semibold">{order.itemName}</p>
+                <p className="mt-1 text-sm font-semibold">
+                  {order.itemName}
+                </p>
               </div>
+
               <div>
                 <p className="text-xs text-slate-500">Quantity</p>
-                <p className="mt-1 text-sm font-semibold">{order.quantity}</p>
+                <p className="mt-1 text-sm font-semibold">
+                  {order.quantity}
+                </p>
               </div>
+
               <div>
                 <p className="text-xs text-slate-500">Unit price</p>
                 <p className="mt-1 text-sm font-semibold">
                   {currency(order.unitPrice)}
                 </p>
               </div>
+
               <div>
                 <p className="text-xs text-slate-500">Total value</p>
                 <p className="mt-1 text-sm font-semibold">
@@ -1134,14 +1079,19 @@ function SupplierPortal({
             {order.approvalStatus === "Pending" && (
               <div className="mt-5 flex flex-wrap gap-3 border-t border-slate-100 pt-5">
                 <button
+                  disabled={respondingOrder === order.number}
                   onClick={() => respondToOrder(order.number, "Accepted")}
-                  className="rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+                  className="rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
                 >
-                  Accept purchase order
+                  {respondingOrder === order.number
+                    ? "Saving..."
+                    : "Accept purchase order"}
                 </button>
+
                 <button
+                  disabled={respondingOrder === order.number}
                   onClick={() => respondToOrder(order.number, "Rejected")}
-                  className="rounded-lg border border-red-200 px-5 py-2.5 text-sm font-semibold text-red-600 hover:bg-red-50"
+                  className="rounded-lg border border-red-200 px-5 py-2.5 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
                 >
                   Reject purchase order
                 </button>
@@ -1162,19 +1112,21 @@ function SupplierPortal({
             {order.approvalStatus === "Accepted" && (
               <div className="mt-5 border-t border-slate-100 pt-5">
                 <p className="text-sm font-bold">Delivery tracking</p>
+
                 <p className="mt-1 text-xs text-slate-500">
-                  Update the latest status of this delivery.
+                  Update the latest status of this delivery. Changes are saved
+                  through the backend.
                 </p>
 
                 <label className="mt-4 block text-sm font-semibold">
                   Delivery status
                 </label>
+
                 <select
                   value={order.trackingStatus}
-                  onChange={(e) =>
-                    updateTracking(order.number, e.target.value)
-                  }
-                  className="mt-2 w-full max-w-sm rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm"
+                  disabled={trackingOrder === order.number}
+                  onChange={(e) => updateTracking(order, e.target.value)}
+                  className="mt-2 w-full max-w-sm rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm disabled:opacity-50"
                 >
                   {trackingSteps.map((step) => (
                     <option key={step} value={step}>
@@ -1182,15 +1134,21 @@ function SupplierPortal({
                     </option>
                   ))}
                 </select>
+
+                {trackingOrder === order.number && (
+                  <p className="mt-2 text-xs text-blue-600">
+                    Saving delivery status...
+                  </p>
+                )}
               </div>
             )}
 
             <div className="mt-5 border-t border-slate-100 pt-4">
               <button
                 onClick={() => onView(order)}
-                className="text-sm font-semibold text-blue-600 hover:text-blue-800"
+                className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
               >
-                View full order details →
+                View order details
               </button>
             </div>
           </article>
@@ -1211,6 +1169,7 @@ function SupplierPortal({
             <label className="mt-5 block text-sm font-semibold">
               Rejection reason
             </label>
+
             <textarea
               required
               value={rejectionReason}
@@ -1224,15 +1183,20 @@ function SupplierPortal({
               <button
                 type="button"
                 onClick={() => setRejectionOrder(null)}
+                disabled={respondingOrder === rejectionOrder}
                 className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold"
               >
                 Cancel
               </button>
+
               <button
                 type="submit"
-                className="rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700"
+                disabled={respondingOrder === rejectionOrder}
+                className="rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
               >
-                Confirm rejection
+                {respondingOrder === rejectionOrder
+                  ? "Saving..."
+                  : "Confirm rejection"}
               </button>
             </div>
           </form>
@@ -1257,19 +1221,11 @@ export default function SupplierSelection() {
 
   const [selectedOrderNumber, setSelectedOrderNumber] = useState(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [selectedOrderForCreation, setSelectedOrderForCreation] = useState(null);
-  const [selectedSupplierForCreation, setSelectedSupplierForCreation] = useState("");
+  const [selectedOrderForCreation, setSelectedOrderForCreation] =
+    useState(null);
+  const [selectedSupplierForCreation, setSelectedSupplierForCreation] =
+    useState("");
   const [isReplacementCreation, setIsReplacementCreation] = useState(false);
-
-  const [createdOrderMap, setCreatedOrderMap] = useState(() => {
-    try {
-      return JSON.parse(
-        localStorage.getItem("intellistock_created_order_map") || "{}"
-      );
-    } catch {
-      return {};
-    }
-  });
 
   const role = currentUser?.role;
 
@@ -1322,13 +1278,26 @@ export default function SupplierSelection() {
           approvalStatus = "Accepted";
         }
 
+        const savedDeliveryStatus = String(
+          po.deliveryStatus || ""
+        ).toUpperCase();
+
         let trackingStatus = "Pending";
 
-        if (rawStatus === "CLOSED") {
+        if (
+          savedDeliveryStatus === "DELIVERED" ||
+          rawStatus === "CLOSED"
+        ) {
           trackingStatus = "Delivered";
-        } else if (rawStatus === "PARTIALLY_RECEIVED") {
+        } else if (
+          savedDeliveryStatus === "IN_TRANSIT" ||
+          rawStatus === "PARTIALLY_RECEIVED"
+        ) {
           trackingStatus = "In transit";
-        } else if (rawStatus === "ACCEPTED") {
+        } else if (
+          savedDeliveryStatus === "ACCEPTED" ||
+          rawStatus === "ACCEPTED"
+        ) {
           trackingStatus = "Accepted";
         }
 
@@ -1376,29 +1345,13 @@ export default function SupplierSelection() {
       })
     );
 
-    // Preserve supplier portal changes in the current session.
-    setOrders((previousOrders) => {
-      return mappedOrders.map((newOrder) => {
-        const previousOrder = previousOrders.find(
-          (oldOrder) => oldOrder.number === newOrder.number
-        );
+    // Read replacement relationships directly from the backend.
+    const linkedOrders = mappedOrders.map((order) => ({
+      ...order,
+      replacesOrderNumber: order.originalData?.replacesPoId || null,
+    }));
 
-        if (
-          previousOrder &&
-          ["Accepted", "Rejected"].includes(previousOrder.approvalStatus) &&
-          newOrder.rawStatus === "SENT"
-        ) {
-          return {
-            ...newOrder,
-            approvalStatus: previousOrder.approvalStatus,
-            trackingStatus: previousOrder.trackingStatus,
-            rejectionReason: previousOrder.rejectionReason,
-          };
-        }
-
-        return newOrder;
-      });
-    });
+    setOrders(linkedOrders);
   };
 
   // --------------------------------------------------
@@ -1418,7 +1371,8 @@ export default function SupplierSelection() {
       } catch (err) {
         console.error("Error loading supplier selection data:", err);
         setError(
-          err.message || "Unable to load supplier and purchase order data."
+          err.message ||
+            "Unable to load supplier and purchase order data."
         );
       } finally {
         setLoading(false);
@@ -1444,6 +1398,20 @@ export default function SupplierSelection() {
   };
 
   const handleCreateReplacement = (order, supplierName) => {
+    if (order.approvalStatus !== "Rejected") {
+      alert("Only rejected purchase orders can be replaced.");
+      return;
+    }
+
+    const alreadyReplaced = orders.some(
+      (item) => item.replacesOrderNumber === order.number
+    );
+
+    if (alreadyReplaced) {
+      alert("A replacement order has already been created for this order.");
+      return;
+    }
+
     setSelectedOrderForCreation(order);
     setSelectedSupplierForCreation(supplierName || "");
     setIsReplacementCreation(true);
@@ -1460,14 +1428,14 @@ export default function SupplierSelection() {
   };
 
   // --------------------------------------------------
-  // CREATE PURCHASE ORDER IN NEON
+  // CREATE PURCHASE ORDER OR REPLACEMENT ORDER IN NEON
   // --------------------------------------------------
 
   const handleCreatePurchaseOrder = async (details) => {
     try {
       setIsSubmitting(true);
 
-      const createdPurchaseOrder = await createPurchaseOrder({
+      const purchaseOrderData = {
         supplierId: details.supplierId,
         createdByEmail: details.createdByEmail,
         expectedDeliveryDate: null,
@@ -1478,7 +1446,30 @@ export default function SupplierSelection() {
             unitPrice: details.unitPrice,
           },
         ],
-      });
+      };
+
+      let createdPurchaseOrder;
+
+      if (isReplacementCreation) {
+        const originalPoId = selectedOrderForCreation?.number;
+
+        if (!originalPoId) {
+          throw new Error(
+            "The original purchase order ID could not be identified."
+          );
+        }
+
+        // Create a replacement linked to the rejected purchase order.
+        createdPurchaseOrder = await createReplacementPurchaseOrder(
+          originalPoId,
+          purchaseOrderData
+        );
+      } else {
+        // Create a normal purchase order.
+        createdPurchaseOrder = await createPurchaseOrder(
+          purchaseOrderData
+        );
+      }
 
       if (!createdPurchaseOrder?.poId) {
         throw new Error(
@@ -1486,21 +1477,7 @@ export default function SupplierSelection() {
         );
       }
 
-      // Link the source order to the newly created PO in local UI storage.
-      if (selectedOrderForCreation?.number) {
-        const updatedMap = {
-          ...createdOrderMap,
-          [selectedOrderForCreation.number]: createdPurchaseOrder.poId,
-        };
-
-        localStorage.setItem(
-          "intellistock_created_order_map",
-          JSON.stringify(updatedMap)
-        );
-
-        setCreatedOrderMap(updatedMap);
-      }
-
+      // Reload purchase orders and replacement relationships from Neon.
       await refreshOrders();
 
       setShowCreateModal(false);
@@ -1509,7 +1486,9 @@ export default function SupplierSelection() {
       setIsReplacementCreation(false);
 
       alert(
-        `Purchase order ${createdPurchaseOrder.poId} created successfully!`
+        isReplacementCreation
+          ? `Replacement purchase order ${createdPurchaseOrder.poId} created successfully!`
+          : `Purchase order ${createdPurchaseOrder.poId} created successfully!`
       );
     } catch (err) {
       console.error("Purchase order creation failed:", err);
@@ -1517,6 +1496,29 @@ export default function SupplierSelection() {
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  // --------------------------------------------------
+  // SAVE SUPPLIER RESPONSE TO THE BACKEND
+  // --------------------------------------------------
+
+  const handleAcceptOrder = async (poId) => {
+    await acceptPurchaseOrder(poId);
+    await refreshOrders();
+  };
+
+  const handleRejectOrder = async (poId, reason) => {
+    await rejectPurchaseOrder(poId, reason);
+    await refreshOrders();
+  };
+
+  // --------------------------------------------------
+  // SAVE DELIVERY TRACKING TO THE BACKEND
+  // --------------------------------------------------
+
+  const handleUpdateTracking = async (poId, trackingStatus) => {
+    await updatePurchaseOrderTracking(poId, trackingStatus);
+    await refreshOrders();
   };
 
   // --------------------------------------------------
@@ -1597,10 +1599,9 @@ export default function SupplierSelection() {
           onView={handleViewOrder}
           onCreateFromOrder={openCreateModal}
           onCreateReplacement={handleCreateReplacement}
-          createdOrderMap={createdOrderMap}
         />
 
-        {showCreateModal && selectedOrderForCreation && (
+        {showCreateModal && (
           <CreateOrderModal
             sourceOrder={selectedOrderForCreation}
             preferredSupplier={selectedSupplierForCreation}
@@ -1626,6 +1627,9 @@ export default function SupplierSelection() {
       setOrders={setOrders}
       comparisonData={comparisonData}
       onView={handleViewOrder}
+      onAcceptOrder={handleAcceptOrder}
+      onRejectOrder={handleRejectOrder}
+      onUpdateTracking={handleUpdateTracking}
     />
   );
 }

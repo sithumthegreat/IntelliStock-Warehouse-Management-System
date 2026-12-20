@@ -52,6 +52,14 @@ public class PurchaseOrder {
     @Column(name = "closed_at")
     private OffsetDateTime closedAt;
 
+    // Delivery tracking status
+    @Column(name = "delivery_status", length = 30)
+    private String deliveryStatus = "PENDING";
+
+    // Original purchase order ID when this is a replacement
+    @Column(name = "replaces_po_id", length = 50)
+    private String replacesPoId;
+
     public PurchaseOrder() {
     }
 
@@ -157,5 +165,21 @@ public class PurchaseOrder {
 
     public void setClosedAt(OffsetDateTime closedAt) {
         this.closedAt = closedAt;
+    }
+
+    public String getDeliveryStatus() {
+        return deliveryStatus;
+    }
+
+    public void setDeliveryStatus(String deliveryStatus) {
+        this.deliveryStatus = deliveryStatus;
+    }
+
+    public String getReplacesPoId() {
+        return replacesPoId;
+    }
+
+    public void setReplacesPoId(String replacesPoId) {
+        this.replacesPoId = replacesPoId;
     }
 }

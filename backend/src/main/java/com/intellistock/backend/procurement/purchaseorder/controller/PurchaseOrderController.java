@@ -29,7 +29,10 @@ public class PurchaseOrderController {
         this.purchaseOrderService = purchaseOrderService;
     }
 
-    // Create a purchase order
+    // --------------------------------------------------
+    // CREATE PURCHASE ORDER
+    // --------------------------------------------------
+
     @PostMapping
     public ResponseEntity<?> createPurchaseOrder(
             @RequestBody PurchaseOrderRequest request
@@ -54,7 +57,45 @@ public class PurchaseOrderController {
         }
     }
 
-    // Get all purchase orders
+    // --------------------------------------------------
+    // CREATE REPLACEMENT PURCHASE ORDER
+    // --------------------------------------------------
+
+    @PostMapping("/{poId}/replacement")
+    public ResponseEntity<?> createReplacementPurchaseOrder(
+            @PathVariable String poId,
+            @RequestBody PurchaseOrderRequest request
+    ) {
+        try {
+            PurchaseOrder replacement =
+                    purchaseOrderService.createReplacementPurchaseOrder(
+                            poId,
+                            request
+                    );
+
+            return ResponseEntity
+                    .status(HttpStatus.CREATED)
+                    .body(replacement);
+
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity
+                    .badRequest()
+                    .body(Map.of("message", e.getMessage()));
+
+        } catch (Exception e) {
+            return ResponseEntity
+                    .status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of(
+                            "message",
+                            "Unable to create replacement purchase order."
+                    ));
+        }
+    }
+
+    // --------------------------------------------------
+    // GET ALL PURCHASE ORDERS
+    // --------------------------------------------------
+
     @GetMapping
     public ResponseEntity<List<PurchaseOrder>> getAllPurchaseOrders() {
         return ResponseEntity.ok(
@@ -62,7 +103,10 @@ public class PurchaseOrderController {
         );
     }
 
-    // Get a purchase order by ID
+    // --------------------------------------------------
+    // GET PURCHASE ORDER BY ID
+    // --------------------------------------------------
+
     @GetMapping("/{poId}")
     public ResponseEntity<?> getPurchaseOrderById(
             @PathVariable String poId
@@ -79,7 +123,10 @@ public class PurchaseOrderController {
         }
     }
 
-    // Get all items belonging to a purchase order
+    // --------------------------------------------------
+    // GET PURCHASE ORDER ITEMS
+    // --------------------------------------------------
+
     @GetMapping("/{poId}/items")
     public ResponseEntity<List<PurchaseOrderItem>> getPurchaseOrderItems(
             @PathVariable String poId
@@ -89,19 +136,94 @@ public class PurchaseOrderController {
         );
     }
 
-    // Get purchase orders by supplier
+    // --------------------------------------------------
+    // GET PURCHASE ORDERS BY SUPPLIER
+    // --------------------------------------------------
+
     @GetMapping("/supplier/{supplierId}")
     public ResponseEntity<?> getPurchaseOrdersBySupplier(
             @PathVariable String supplierId
     ) {
         return ResponseEntity.ok(
-                purchaseOrderService.getAllPurchaseOrders()
-                        .stream()
-                        .filter(order -> order.getSupplier() != null
-                                && supplierId.equals(
-                                        order.getSupplier().getSupplierId()
-                                ))
-                        .toList()
+                purchaseOrderService.getPurchaseOrdersBySupplier(supplierId)
         );
+    }
+
+    // --------------------------------------------------
+    // SUPPLIER ACCEPTS PURCHASE ORDER
+    // --------------------------------------------------
+
+    @PutMapping("/{poId}/accept")
+    public ResponseEntity<?> acceptPurchaseOrder(
+            @PathVariable String poId
+    ) {
+        try {
+            PurchaseOrder updated =
+                    purchaseOrderService.acceptPurchaseOrder(poId);
+
+            return ResponseEntity.ok(updated);
+
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity
+                    .badRequest()
+                    .body(Map.of("message", e.getMessage()));
+        }
+    }
+
+    // --------------------------------------------------
+    // SUPPLIER REJECTS PURCHASE ORDER
+    // --------------------------------------------------
+
+    @PutMapping("/{poId}/reject")
+    public ResponseEntity<?> rejectPurchaseOrder(
+            @PathVariable String poId,
+            @RequestBody Map<String, String> request
+    ) {
+        try {
+            String reason = request.get("reason");
+
+            PurchaseOrder updated =
+                    purchaseOrderService.rejectPurchaseOrder(poId, reason);
+
+            return ResponseEntity.ok(updated);
+
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity
+                    .badRequest()
+                    .body(Map.of("message", e.getMessage()));
+        }
+    }
+
+    // --------------------------------------------------
+    // UPDATE DELIVERY TRACKING
+    // --------------------------------------------------
+
+    @PutMapping("/{poId}/tracking")
+    public ResponseEntity<?> updateDeliveryStatus(
+            @PathVariable String poId,
+            @RequestBody Map<String, String> request
+    ) {
+        try {
+            String deliveryStatus = request.get("deliveryStatus");
+
+            PurchaseOrder updated =
+                    purchaseOrderService.updateDeliveryStatus(
+                            poId,
+                            deliveryStatus
+                    );
+
+            return ResponseEntity.ok(
+                    Map.of(
+                            "poId", updated.getPoId(),
+                            "status", updated.getStatus(),
+                            "deliveryStatus", updated.getDeliveryStatus()
+                    )
+            );
+
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity
+                    .badRequest()
+                    .body(Map.of("message", e.getMessage()));
+        }
     }
 }
