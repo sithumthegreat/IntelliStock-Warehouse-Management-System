@@ -83,11 +83,11 @@ function BarChart({ title, description, data, field, isLive }) {
       <div className="flex items-center gap-5 flex-wrap pt-1 px-0.5 text-muted text-[11px]">
         <span className="inline-flex items-center gap-1.5">
           <i className="inline-block w-2.5 h-2.5 rounded-full bg-brand" />
-          {isLive ? 'Actual (Neon DB)' : 'Actual (fallback)'}
+          {isLive ? 'Actual' : 'Actual (fallback)'}
         </span>
         <span className="inline-flex items-center gap-1.5">
           <i className="inline-block w-2.5 h-2.5 rounded-full bg-accent" />
-          {isLive ? 'Forecast (Neon DB)' : 'Forecast (fallback)'}
+          {isLive ? 'Forecast' : 'Forecast (fallback)'}
         </span>
       </div>
     </div>
@@ -156,7 +156,7 @@ export default function AnalyticsPage() {
 
   function handleExport() {
     exportCsv('intellistock-analytics-report.csv', [
-      [`IntelliStock Analytics — ${isLive ? 'LIVE NEON DATABASE' : 'OFFLINE FALLBACK'}`],
+      [`IntelliStock Analytics — ${isLive ? 'LIVE NEON DATABASE' : 'Sample Data'}`],
       ['Chart lookback window', `${windowSize} months`],
       ['Inventory turnover (annualized)', Number(overview.turnover).toFixed(2)],
       ['Latest monthly carrying cost (LKR)', overview.carryingCost],
@@ -192,7 +192,7 @@ export default function AnalyticsPage() {
                   : 'bg-[#fff3da] text-[#9e6104]'
               }`}
             >
-              {loading ? 'Syncing...' : isLive ? 'Live Neon DB' : 'Offline Fallback'}
+              {loading ? 'Syncing...' : isLive ? 'Live Data' : 'Sample Data'}
             </span>
           </div>
           <p className="muted text-xs leading-normal">
@@ -228,7 +228,7 @@ export default function AnalyticsPage() {
         <Metric
           label="Inventory turnover · annualized"
           value={`${Number(overview.turnover).toFixed(2)}x`}
-          footnote="From kpi_actual (KPI-001)"
+          footnote="Latest recorded period"
         />
         <Metric
           label="Carrying cost · latest actual month"
@@ -339,21 +339,21 @@ export default function AnalyticsPage() {
               </tbody>
             </table>
           </div>
-          <p className="muted text-[10px] mt-2.5">*Stockout costs are projected shortage estimates from cost_forecast.</p>
+          <p className="muted text-[10px] mt-2.5">*Stockout costs are projected shortage estimates.</p>
         </section>
       </div>
 
       <section className="card min-w-0">
         <div className="mb-3.5">
           <h2 className="text-[15px] font-extrabold text-ink">Insights & Recommended Actions</h2>
-          <p className="muted text-xs leading-normal">Operational recommendations powered by live Neon inventory and forecast tables.</p>
+          <p className="muted text-xs leading-normal">Actionable recommendations based on current inventory and demand forecasts.</p>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5">
           <div className="border border-[#e5ecf6] bg-[#fbfcff] p-4 rounded-xl min-w-0">
             <span className="text-[9px] tracking-wider text-[#6180a7] font-extrabold">INVENTORY RISK</span>
             <h3 className="text-[13px] font-bold leading-snug my-2 text-ink">
-              {overview.lowStockCount} products at or below reorder threshold
+              {overview.lowStockCount} {overview.lowStockCount === 1 ? 'product' : 'products'} at or below reorder threshold
             </h3>
             <p className="text-[11px] text-[#66788e] leading-relaxed mb-3.5">
               {overview.lowStockProducts && overview.lowStockProducts.length > 0
