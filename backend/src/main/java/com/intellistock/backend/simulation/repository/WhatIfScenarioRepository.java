@@ -6,4 +6,5 @@ import java.util.List;
 
 public interface WhatIfScenarioRepository extends JpaRepository<WhatIfScenario, String> {
     List<WhatIfScenario> findAllByOrderByCreatedAtDesc();
+    List<WhatIfScenario> findByIsArchivedOrderByCreatedAtDesc(boolean isArchived);
 }

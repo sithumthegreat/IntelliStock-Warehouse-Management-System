@@ -11,6 +11,7 @@ import java.time.OffsetDateTime;
 @Table(name = "what_if_scenario")
 @Getter @Setter @NoArgsConstructor
 public class WhatIfScenario {
+
     @Id
     @Column(name = "scenario_id", length = 50)
     private String scenarioId;
@@ -24,6 +25,9 @@ public class WhatIfScenario {
 
     @Column(name = "description", columnDefinition = "text")
     private String description;
+
+    @Column(name = "is_archived", nullable = false)
+    private boolean isArchived = false;
 
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;

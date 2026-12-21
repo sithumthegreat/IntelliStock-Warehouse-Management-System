@@ -8,6 +8,7 @@ public record WhatIfScenarioDto(
     String scenarioName,
     String description,
     String createdBy,
+    boolean isArchived,
     OffsetDateTime createdAt,
     List<ScenarioParameterDto> parameters,
     List<ScenarioResultDto> results
