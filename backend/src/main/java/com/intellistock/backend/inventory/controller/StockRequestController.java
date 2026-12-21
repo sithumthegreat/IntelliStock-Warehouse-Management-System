@@ -31,6 +31,24 @@ public class StockRequestController {
         return stockRequestService.createRequest(payload, simulatedRole, userEmail);
     }
 
+    @PutMapping("/{requestId}")
+    public StockRequestDto updateRequest(
+        @PathVariable String requestId,
+        @Valid @RequestBody CreateStockRequestPayload payload,
+        @RequestHeader(value = "X-Simulated-Role", defaultValue = "REQUESTING_ENTITY") String simulatedRole
+    ) {
+        return stockRequestService.updateRequest(requestId, payload, simulatedRole);
+    }
+
+    @DeleteMapping("/{requestId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteRequest(
+        @PathVariable String requestId,
+        @RequestHeader(value = "X-Simulated-Role", defaultValue = "REQUESTING_ENTITY") String simulatedRole
+    ) {
+        stockRequestService.deleteRequest(requestId, simulatedRole);
+    }
+
     @PatchMapping("/{requestId}/approve")
     public StockRequestDto approveRequest(
         @PathVariable String requestId,

@@ -77,6 +77,76 @@ public class StockRequestService {
         StockRequest saved = requestRepository.save(req);
         return getSingleDto(saved.getRequestId());
     }
+    @Transactional
+    public StockRequestDto updateRequest(String requestId, CreateStockRequestPayload payload, String simulatedRole) {
+        requireRole(simulatedRole, "REQUESTING_ENTITY", "Only a Requesting Entity can edit pending stock requests.");
+
+        StockRequest req = requestRepository.findDetailedById(requestId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Stock request not found: " + requestId));
+
+        if (!"PENDING".equals(req.getStatus())) {
+            throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "Only PENDING requests can be edited. This request is already " + req.getStatus() + "."
+            );
+        }
+
+        // Prevent duplicate SKUs in the same request payload
+        Set<String> seenSkus = new HashSet<>();
+        for (CreateStockRequestPayload.RequestItemInput itemInput : payload.items()) {
+            String normalizedSku = itemInput.sku().trim();
+            if (!seenSkus.add(normalizedSku)) {
+                throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Duplicate SKU in request items: " + normalizedSku + ". Combine quantities on a single line."
+                );
+            }
+        }
+
+        req.setPurpose(payload.purpose().trim());
+        req.setRequiredDate(payload.requiredDate());
+
+        // Mutate the existing collection in place so Hibernate orphanRemoval works safely
+        req.getItems().clear();
+        requestRepository.flush();
+
+        for (CreateStockRequestPayload.RequestItemInput itemInput : payload.items()) {
+            Product product = productRepository.findById(itemInput.sku().trim())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found: " + itemInput.sku()));
+
+            StockRequestItem item = new StockRequestItem();
+            item.setItemId("SRI-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+            item.setStockRequest(req);
+            item.setProduct(product);
+            item.setRequestedQuantity(itemInput.requestedQuantity());
+            item.setApprovedQuantity(0);
+            item.setDispatchedQuantity(0);
+            req.getItems().add(item);
+        }
+
+        requestRepository.saveAndFlush(req);
+        return getSingleDto(requestId);
+    }
+
+    @Transactional
+    public void deleteRequest(String requestId, String simulatedRole) {
+        requireRole(simulatedRole, "REQUESTING_ENTITY", "Only a Requesting Entity can delete pending stock requests.");
+
+        StockRequest req = requestRepository.findDetailedById(requestId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Stock request not found: " + requestId));
+
+        if (!"PENDING".equals(req.getStatus())) {
+            throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "Cannot delete request " + requestId + " because its status is " + req.getStatus()
+                    + ". Approved, dispatched, and completed requests must be kept for audit history."
+            );
+        }
+
+        // CascadeType.ALL + orphanRemoval = true removes child stock_request_item rows automatically
+        requestRepository.delete(req);
+        requestRepository.flush();
+    }
 
     @Transactional
     public StockRequestDto approveRequest(String requestId, ApproveStockRequestPayload payload, String simulatedRole, String userEmail) {
