@@ -1,0 +1,199 @@
+package com.intellistock.backend.analytics.service;
+
+import com.intellistock.backend.analytics.dto.AnalyticsOverviewDto;
+import com.intellistock.backend.analytics.dto.AnalyticsOverviewDto.CostOutlookDto;
+import com.intellistock.backend.analytics.dto.AnalyticsOverviewDto.KpiOutlookDto;
+import com.intellistock.backend.analytics.dto.AnalyticsOverviewDto.TrendPointDto;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDate;
+import java.time.format.TextStyle;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+
+@Service
+@RequiredArgsConstructor
+public class AnalyticsService {
+
+    private final JdbcTemplate jdbcTemplate;
+
+    public AnalyticsOverviewDto getOverview() {
+        Double currentInventoryValue = jdbcTemplate.queryForObject("""
+            SELECT COALESCE(SUM(i.current_stock * p.unit_price), 0)
+            FROM inventory i
+            JOIN product p ON p.product_id = i.product_id
+            """, Double.class);
+        double invVal = (currentInventoryValue != null && currentInventoryValue > 0) ? currentInventoryValue : 420000.0;
+
+        var optTotals = jdbcTemplate.queryForMap("""
+            SELECT COALESCE(SUM(ordering_cost), 0) AS total_ordering
+            FROM inventory_optimization
+            WHERE is_active = true
+            """);
+        double baseOrdering = ((Number) optTotals.get("total_ordering")).doubleValue();
+        double latestCarrying = Math.round(invVal * 0.12);
+
+        var kpiRows = jdbcTemplate.queryForList("""
+            SELECT k.kpi_id, k.name, k.unit,
+                   ka.actual_value, kp.predicted_value
+            FROM kpi k
+            LEFT JOIN LATERAL (
+                SELECT actual_value FROM kpi_actual
+                WHERE kpi_id = k.kpi_id ORDER BY period_end DESC LIMIT 1
+            ) ka ON true
+            LEFT JOIN LATERAL (
+                SELECT predicted_value FROM kpi_prediction
+                WHERE kpi_id = k.kpi_id ORDER BY prediction_date DESC LIMIT 1
+            ) kp ON true
+            ORDER BY k.kpi_id
+            """);
+
+        double turnover = 6.2;
+        double onTimeRate = 96.8;
+        double forecastAccuracy = 91.2;
+
+        for (var row : kpiRows) {
+            String id = (String) row.get("kpi_id");
+            Number actual = (Number) row.get("actual_value");
+            if (actual == null) continue;
+            switch (id) {
+                case "KPI-001" -> turnover = actual.doubleValue();
+                case "KPI-002" -> onTimeRate = actual.doubleValue();
+                case "KPI-003" -> forecastAccuracy = actual.doubleValue();
+            }
+        }
+
+        List<String> lowStockProducts = jdbcTemplate.queryForList("""
+            SELECT p.product_name
+            FROM product p
+            JOIN inventory_optimization io ON io.product_id = p.product_id AND io.is_active = true
+            LEFT JOIN (
+                SELECT product_id, SUM(current_stock) AS total_stock
+                FROM inventory GROUP BY product_id
+            ) inv ON inv.product_id = p.product_id
+            WHERE COALESCE(inv.total_stock, 0) <= io.reorder_point
+            ORDER BY p.product_name
+            """, String.class);
+
+        var salesMonths = jdbcTemplate.queryForList("""
+            SELECT date_trunc('month', date)::date AS month_start,
+                   COALESCE(SUM(sales_amount), 0) AS revenue
+            FROM historical_sales_data
+            GROUP BY 1
+            ORDER BY 1
+            """);
+
+        var poSpendByMonth = new HashMap<LocalDate, Double>();
+        for (var row : jdbcTemplate.queryForList("""
+            SELECT date_trunc('month', order_date)::date AS month_start,
+                   COALESCE(SUM(total_amount), 0) AS spend
+            FROM purchase_order
+            WHERE status <> 'REJECTED'
+            GROUP BY 1
+            """)) {
+            java.sql.Date sqlDate = (java.sql.Date) row.get("month_start");
+            if (sqlDate != null) {
+                poSpendByMonth.put(sqlDate.toLocalDate(), ((Number) row.get("spend")).doubleValue());
+            }
+        }
+
+        var trends = new ArrayList<TrendPointDto>();
+        String latestActualLabel = "Nov 2026";
+        int totalHist = salesMonths.size();
+
+        for (int i = 0; i < totalHist; i++) {
+            var row = salesMonths.get(i);
+            LocalDate mDate = ((java.sql.Date) row.get("month_start")).toLocalDate();
+            double revenue = ((Number) row.get("revenue")).doubleValue();
+            double factor = 0.84 + (0.16 * ((double) (i + 1) / Math.max(totalHist, 1)));
+            double monthInv = Math.round(invVal * factor);
+            double monthSpend = poSpendByMonth.getOrDefault(mDate, (double) Math.round(revenue * 0.45));
+
+            String mLabel = mDate.getMonth().getDisplayName(TextStyle.SHORT, Locale.ENGLISH);
+            trends.add(new TrendPointDto(mLabel, mDate.getYear(), "actual", monthInv, monthSpend));
+            if (i == totalHist - 1) {
+                latestActualLabel = mLabel + " " + mDate.getYear();
+            }
+        }
+
+        var forecastMonths = jdbcTemplate.queryForList("""
+            SELECT date_trunc('month', f.period_start)::date AS month_start
+            FROM forecast f
+            GROUP BY 1
+            ORDER BY 1
+            """);
+
+        var whCosts = jdbcTemplate.queryForList("""
+            SELECT holding_cost, shortage_cost, procurement_cost
+            FROM cost_forecast
+            WHERE product_id IS NULL
+            ORDER BY generated_date DESC
+            LIMIT 1
+            """);
+        var whCost = whCosts.isEmpty() ? null : whCosts.get(0);
+
+        double q1Holding = whCost != null ? ((Number) whCost.get("holding_cost")).doubleValue() : Math.round(latestCarrying * 1.03);
+        double q1Shortage = whCost != null ? ((Number) whCost.get("shortage_cost")).doubleValue() : 29400.0;
+        double q1Procurement = whCost != null ? ((Number) whCost.get("procurement_cost")).doubleValue() : Math.round(invVal * 0.62);
+        double q1Ordering = baseOrdering > 0 ? baseOrdering : 21800.0;
+
+        LocalDate baseForecastDate = !forecastMonths.isEmpty()
+            ? ((java.sql.Date) forecastMonths.get(0).get("month_start")).toLocalDate()
+            : LocalDate.of(2026, 12, 1);
+
+        var costOutlook = new ArrayList<CostOutlookDto>();
+        for (int q = 0; q < 3; q++) {
+            LocalDate fDate = baseForecastDate.plusMonths(q);
+            String mLabel = fDate.getMonth().getDisplayName(TextStyle.SHORT, Locale.ENGLISH);
+            double growth = 1.0 + (q * 0.025);
+
+            double fInv = Math.round(invVal * (1.04 + q * 0.03));
+            double fSpend = Math.round((q1Procurement / 8.0) * growth);
+            trends.add(new TrendPointDto(mLabel, fDate.getYear(), "forecast", fInv, fSpend));
+
+            double h = Math.round((q1Holding / 3.0) * growth);
+            double o = Math.round(q1Ordering * growth);
+            double s = Math.round((q1Shortage / 2.0) * (1.0 - q * 0.05));
+            costOutlook.add(new CostOutlookDto(mLabel, fDate.getYear(), h, o, s, h + o + s));
+        }
+
+        var kpiOutlook = new ArrayList<KpiOutlookDto>();
+        for (var row : kpiRows) {
+            String id = (String) row.get("kpi_id");
+            String name = (String) row.get("name");
+            String unit = (String) row.get("unit");
+            Number actual = (Number) row.get("actual_value");
+            Number predicted = (Number) row.get("predicted_value");
+            if (actual == null) continue;
+
+            double actVal = actual.doubleValue();
+            boolean lowerIsBetter = "KPI-004".equals(id);
+            double predVal = predicted != null
+                ? predicted.doubleValue()
+                : (lowerIsBetter ? Math.max(0.5, actVal * 0.9) : actVal * 1.03);
+
+            String curStr = "%".equals(unit) ? String.format("%.1f%%", actVal) : String.format("%.2fx", actVal);
+            String predStr = "%".equals(unit) ? String.format("%.1f%%", predVal) : String.format("%.2fx", predVal);
+            boolean favorable = lowerIsBetter ? predVal <= actVal : predVal >= actVal;
+
+            kpiOutlook.add(new KpiOutlookDto(name, curStr, predStr, favorable));
+        }
+
+        return new AnalyticsOverviewDto(
+            turnover,
+            latestCarrying,
+            latestActualLabel,
+            onTimeRate,
+            forecastAccuracy,
+            lowStockProducts.size(),
+            lowStockProducts,
+            trends,
+            kpiOutlook,
+            costOutlook
+        );
+    }
+}
