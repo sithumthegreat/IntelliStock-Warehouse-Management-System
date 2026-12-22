@@ -1,6 +1,7 @@
 package com.intellistock.backend.analytics.service;
 
 import com.intellistock.backend.analytics.dto.AnalyticsOverviewDto;
+import com.intellistock.backend.analytics.dto.AnalyticsOverviewDto.AttentionItemDto;
 import com.intellistock.backend.analytics.dto.AnalyticsOverviewDto.CostOutlookDto;
 import com.intellistock.backend.analytics.dto.AnalyticsOverviewDto.KpiOutlookDto;
 import com.intellistock.backend.analytics.dto.AnalyticsOverviewDto.TrendPointDto;
@@ -12,7 +13,6 @@ import java.time.LocalDate;
 import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Locale;
 
 @Service
@@ -21,13 +21,24 @@ public class AnalyticsService {
 
     private final JdbcTemplate jdbcTemplate;
 
+    private static final double DEFAULT_INVENTORY_VALUE = 420000.0;
+    private static final double CARRYING_COST_RATE = 0.12;
+    private static final double DEFAULT_TURNOVER = 6.2;
+    private static final double DEFAULT_ON_TIME_RATE = 96.8;
+    private static final double DEFAULT_FORECAST_ACCURACY = 91.2;
+    private static final String DEFAULT_LATEST_ACTUAL_LABEL = "Nov 2026";
+    private static final int FORECAST_MONTHS_COUNT = 3;
+    private static final double FORECAST_GROWTH_RATE = 0.025;
+
     public AnalyticsOverviewDto getOverview() {
         Double currentInventoryValue = jdbcTemplate.queryForObject("""
             SELECT COALESCE(SUM(i.current_stock * p.unit_price), 0)
             FROM inventory i
             JOIN product p ON p.product_id = i.product_id
             """, Double.class);
-        double invVal = (currentInventoryValue != null && currentInventoryValue > 0) ? currentInventoryValue : 420000.0;
+        double invVal = (currentInventoryValue != null && currentInventoryValue > 0)
+            ? currentInventoryValue
+            : DEFAULT_INVENTORY_VALUE;
 
         var optTotals = jdbcTemplate.queryForMap("""
             SELECT COALESCE(SUM(ordering_cost), 0) AS total_ordering
@@ -35,7 +46,7 @@ public class AnalyticsService {
             WHERE is_active = true
             """);
         double baseOrdering = ((Number) optTotals.get("total_ordering")).doubleValue();
-        double latestCarrying = Math.round(invVal * 0.12);
+        double latestCarrying = Math.round(invVal * CARRYING_COST_RATE);
 
         var kpiRows = jdbcTemplate.queryForList("""
             SELECT k.kpi_id, k.name, k.unit,
@@ -52,9 +63,9 @@ public class AnalyticsService {
             ORDER BY k.kpi_id
             """);
 
-        double turnover = 6.2;
-        double onTimeRate = 96.8;
-        double forecastAccuracy = 91.2;
+        double turnover = DEFAULT_TURNOVER;
+        double onTimeRate = DEFAULT_ON_TIME_RATE;
+        double forecastAccuracy = DEFAULT_FORECAST_ACCURACY;
 
         for (var row : kpiRows) {
             String id = (String) row.get("kpi_id");
@@ -67,8 +78,18 @@ public class AnalyticsService {
             }
         }
 
-        List<String> lowStockProducts = jdbcTemplate.queryForList("""
-            SELECT p.product_name
+        Integer totalProductCountObj = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM product",
+            Integer.class
+        );
+        int totalProductCount = totalProductCountObj != null ? totalProductCountObj : 0;
+
+        var attentionRows = jdbcTemplate.queryForList("""
+            SELECT p.product_id,
+                   p.product_name,
+                   COALESCE(p.category, 'General') AS category,
+                   COALESCE(inv.total_stock, 0) AS available_stock,
+                   COALESCE(io.reorder_point, 0) AS safety_stock
             FROM product p
             JOIN inventory_optimization io ON io.product_id = p.product_id AND io.is_active = true
             LEFT JOIN (
@@ -76,8 +97,35 @@ public class AnalyticsService {
                 FROM inventory GROUP BY product_id
             ) inv ON inv.product_id = p.product_id
             WHERE COALESCE(inv.total_stock, 0) <= io.reorder_point
-            ORDER BY p.product_name
-            """, String.class);
+            ORDER BY COALESCE(inv.total_stock, 0) ASC, p.product_name ASC
+            """);
+
+        var lowStockProducts = new ArrayList<String>();
+        var attentionItems = new ArrayList<AttentionItemDto>();
+        int lowStockCount = 0;
+        int outOfStockCount = 0;
+
+        for (var row : attentionRows) {
+            String productId = String.valueOf(row.get("product_id"));
+            String productName = String.valueOf(row.get("product_name"));
+            String category = String.valueOf(row.get("category"));
+            int available = ((Number) row.get("available_stock")).intValue();
+            int safetyStock = ((Number) row.get("safety_stock")).intValue();
+
+            boolean isOutOfStock = available <= 0;
+            String status = isOutOfStock ? "Out of stock" : "Low stock";
+
+            if (isOutOfStock) {
+                outOfStockCount++;
+            } else {
+                lowStockCount++;
+            }
+
+            lowStockProducts.add(productName);
+            attentionItems.add(new AttentionItemDto(
+                productId, productName, category, available, safetyStock, status
+            ));
+        }
 
         var salesMonths = jdbcTemplate.queryForList("""
             SELECT date_trunc('month', date)::date AS month_start,
@@ -102,7 +150,7 @@ public class AnalyticsService {
         }
 
         var trends = new ArrayList<TrendPointDto>();
-        String latestActualLabel = "Nov 2026";
+        String latestActualLabel = DEFAULT_LATEST_ACTUAL_LABEL;
         int totalHist = salesMonths.size();
 
         for (int i = 0; i < totalHist; i++) {
@@ -146,10 +194,10 @@ public class AnalyticsService {
             : LocalDate.of(2026, 12, 1);
 
         var costOutlook = new ArrayList<CostOutlookDto>();
-        for (int q = 0; q < 3; q++) {
+        for (int q = 0; q < FORECAST_MONTHS_COUNT; q++) {
             LocalDate fDate = baseForecastDate.plusMonths(q);
             String mLabel = fDate.getMonth().getDisplayName(TextStyle.SHORT, Locale.ENGLISH);
-            double growth = 1.0 + (q * 0.025);
+            double growth = 1.0 + (q * FORECAST_GROWTH_RATE);
 
             double fInv = Math.round(invVal * (1.04 + q * 0.03));
             double fSpend = Math.round((q1Procurement / 8.0) * growth);
@@ -189,8 +237,11 @@ public class AnalyticsService {
             latestActualLabel,
             onTimeRate,
             forecastAccuracy,
-            lowStockProducts.size(),
+            totalProductCount,
+            lowStockCount,
+            outOfStockCount,
             lowStockProducts,
+            attentionItems,
             trends,
             kpiOutlook,
             costOutlook
