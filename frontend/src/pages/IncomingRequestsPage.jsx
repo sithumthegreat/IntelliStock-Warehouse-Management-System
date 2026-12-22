@@ -11,7 +11,7 @@ import {
   rejectStockRequest,
   updateStockRequest,
 } from '../api/incomingRequestApi'
-import { fetchInventoryProducts } from '../api/stockMovementApi'
+import { fetchInventoryProducts } from '../api/StockMovementApi'
 
 export default function IncomingRequestsPage() {
   const { currentRole } = useRole()
