@@ -1,302 +1,405 @@
 
-import { useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import Badge from '../../components/Badge'
 import Card from '../../components/Card'
 import StatCard from '../../components/StatCard'
 import Table from '../../components/Table'
 
-import usePersistentState from '../../hooks/usePersistentState'
-import { runAdaptiveForecast } from '../../utils/adaptiveForecast'
+import { useAuth } from '../../context/AuthContext'
+import {
+  fetchForecastHistory,
+  fetchForecastRunDetails,
+} from '../../api/ForecastHistoryApi'
 
-const formatNumber = (value) =>
-  Number(value || 0).toLocaleString(undefined, {
+const formatNumber = (value) => {
+  if (value === null || value === undefined) return '—'
+
+  return Number(value).toLocaleString(undefined, {
     maximumFractionDigits: 2,
   })
-
-const formatDate = (date) =>
-  new Date(date).toLocaleString()
-
-const getMonthKey = (date) => String(date).slice(0, 7)
-
-function getActualSales(sales) {
-  const totals = {}
-
-  sales.forEach((record) => {
-    if (
-      !record.product ||
-      !record.date ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(record.date)
-    ) {
-      return
-    }
-
-    const key = `${record.product}_${getMonthKey(record.date)}`
-    const quantity = Number(record.quantity)
-
-    if (!Number.isFinite(quantity) || quantity < 0) return
-
-    totals[key] = (totals[key] || 0) + quantity
-  })
-
-  return totals
 }
 
-export default function ForecastHistoryTab({ sales = [] }) {
-  const result = useMemo(
-    () => runAdaptiveForecast(sales),
-    [sales]
-  )
+const formatDate = (value) => {
+  if (!value) return '—'
 
-  const actualSales = useMemo(
-    () => getActualSales(sales),
-    [sales]
-  )
+  return new Date(value).toLocaleString()
+}
 
-  const [history, setHistory] = usePersistentState(
-    'is_forecast_history',
-    []
-  )
+const formatStatus = (status) => {
+  if (!status) return 'Unknown'
 
-  const [filter, setFilter] = useState('All')
+  return status.replaceAll('_', ' ')
+}
+
+export default function ForecastHistoryTab() {
+  const { getAccessToken } = useAuth()
+
+  const [runs, setRuns] = useState([])
+  const [details, setDetails] = useState([])
+  const [selectedRunId, setSelectedRunId] = useState(null)
+
+  const [loading, setLoading] = useState(true)
+  const [detailsLoading, setDetailsLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [detailsError, setDetailsError] = useState('')
+
   const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState('All')
 
-  const saveSnapshot = () => {
-    if (!result.predictions.length) {
-      window.alert('There are no forecasts available to save.')
+  // Load saved forecast runs from Spring Boot.
+  const loadHistory = async () => {
+    setLoading(true)
+    setError('')
+
+    try {
+      const data = await fetchForecastHistory(getAccessToken)
+      setRuns(Array.isArray(data) ? data : [])
+    } catch (err) {
+      console.error('Failed to load forecast history:', err)
+      setError(err.message || 'Unable to load forecast history.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadHistory()
+  }, [])
+
+  // Load product-level forecasts for the selected run.
+  useEffect(() => {
+    if (!selectedRunId) {
+      setDetails([])
       return
     }
 
-    const snapshot = {
-      id: `forecast-${Date.now()}`,
-      savedAt: new Date().toISOString(),
-      productsEvaluated: result.productsEvaluated,
-      totalForecast: result.totalForecast,
-      predictions: result.predictions.map((item) => ({
-        product: item.product,
-        month: item.month,
-        key: item.key,
-        value: item.value,
-        low: item.low,
-        high: item.high,
-        confidence: item.confidence,
-      })),
+    let cancelled = false
+
+    const loadDetails = async () => {
+      setDetailsLoading(true)
+      setDetailsError('')
+      setDetails([])
+
+      try {
+        const data = await fetchForecastRunDetails(
+          selectedRunId,
+          getAccessToken
+        )
+
+        if (!cancelled) {
+          setDetails(Array.isArray(data) ? data : [])
+        }
+      } catch (err) {
+        console.error('Failed to load forecast details:', err)
+
+        if (!cancelled) {
+          setDetailsError(
+            err.message || 'Unable to load forecast details.'
+          )
+        }
+      } finally {
+        if (!cancelled) {
+          setDetailsLoading(false)
+        }
+      }
     }
 
-    setHistory((current) => [
-      snapshot,
-      ...current,
+    loadDetails()
+
+    return () => {
+      cancelled = true
+    }
+  }, [selectedRunId, getAccessToken])
+
+  // Export selected forecast run as CSV.
+  const exportCSV = () => {
+    if (!selectedRunId || !details.length) {
+      window.alert('Select a forecast run with records first.')
+      return
+    }
+
+    const selectedRun = runs.find(
+      (run) => run.runId === selectedRunId
+    )
+
+    if (!selectedRun) return
+
+    const headers = [
+      'Run ID',
+      'Model Name',
+      'Model Version',
+      'Product ID',
+      'Product Name',
+      'Category',
+      'Unit',
+      'Period Type',
+      'Period Start',
+      'Period End',
+      'Predicted Demand',
+      'Lower Bound',
+      'Upper Bound',
+      'Confidence Score',
+      'Actual Sales',
+      'MAE',
+      'RMSE',
+      'MAPE',
+      'Forecast Status',
+    ]
+
+    const escapeCSV = (value) => {
+      if (value === null || value === undefined) return ''
+
+      return `"${String(value).replaceAll('"', '""')}"`
+    }
+
+    const rows = details.map((item) => [
+      selectedRun.runId,
+      selectedRun.modelName,
+      selectedRun.modelVersion,
+      item.productId,
+      item.productName,
+      item.category,
+      item.unit,
+      item.periodType,
+      item.periodStart,
+      item.periodEnd,
+      item.predictedDemand,
+      item.lowerBound,
+      item.upperBound,
+      item.confidenceScore,
+      item.actualQuantity,
+      item.mae,
+      item.rmse,
+      item.mape,
+      item.status,
     ])
 
-    window.alert('Forecast snapshot saved successfully.')
+    const csvContent = [
+      headers.map(escapeCSV).join(','),
+      ...rows.map((row) => row.map(escapeCSV).join(',')),
+    ].join('\r\n')
+
+    const blob = new Blob(
+      ['\uFEFF' + csvContent],
+      { type: 'text/csv;charset=utf-8;' }
+    )
+
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+
+    link.href = url
+    link.download = `forecast-history-${selectedRun.runId}.csv`
+
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+
+    URL.revokeObjectURL(url)
   }
 
-  const rows = history.flatMap((snapshot) =>
-    snapshot.predictions.map((prediction) => {
-      const actualKey = `${prediction.product}_${prediction.key}`
-      const actual = actualSales[actualKey]
-
-      const hasActual = actual !== undefined
-
-      const error = hasActual
-        ? Math.abs(actual - prediction.value)
-        : null
-
-      const errorPercentage =
-        hasActual && actual > 0
-          ? (error / actual) * 100
-          : null
-
-      return {
-        ...prediction,
-        snapshotId: snapshot.id,
-        savedAt: snapshot.savedAt,
-        actual,
-        hasActual,
-        error,
-        errorPercentage,
-      }
-    })
+  const evaluatedRows = details.filter(
+    (item) =>
+      item.actualQuantity !== null &&
+      item.actualQuantity !== undefined
   )
 
-  const filteredRows = rows.filter((row) => {
-    const matchesSearch =
-      row.product.toLowerCase().includes(search.toLowerCase())
-
-    const matchesFilter =
-      filter === 'All' ||
-      (filter === 'Evaluated' && row.hasActual) ||
-      (filter === 'Pending' && !row.hasActual)
-
-    return matchesSearch && matchesFilter
-  })
-
-  const evaluatedRows = rows.filter(
-    (row) => row.hasActual
-  )
-
-  const averageError = evaluatedRows.length
+  const averageMae = evaluatedRows.length
     ? evaluatedRows.reduce(
-        (sum, row) => sum + row.error,
+        (sum, item) => sum + Number(item.mae || 0),
         0
       ) / evaluatedRows.length
     : null
 
-  const averagePercentageError = evaluatedRows.filter(
-    (row) => row.errorPercentage !== null
-  )
-
-  const averagePercentage = averagePercentageError.length
-    ? averagePercentageError.reduce(
-        (sum, row) => sum + row.errorPercentage,
-        0
-      ) / averagePercentageError.length
-    : null
-
   const stats = [
     {
-      label: 'Saved forecast runs',
-      value: history.length,
-      note: 'Stored forecast snapshots',
+      label: 'Forecast runs',
+      value: runs.length,
+      note: 'Runs stored in the database',
     },
     {
       label: 'Forecast records',
-      value: rows.length,
-      note: 'Product-month predictions saved',
+      value: selectedRunId ? details.length : '—',
+      note: 'Records in selected run',
     },
     {
-      label: 'Actual comparisons',
-      value: evaluatedRows.length,
-      note: 'Forecasts matched with actual sales',
+      label: 'Evaluated forecasts',
+      value: selectedRunId ? evaluatedRows.length : '—',
+      note: 'Records with actual sales',
     },
     {
-      label: 'Average absolute error',
-      value: averageError === null
-        ? '—'
-        : formatNumber(averageError),
-      note: 'Units per product-month',
+      label: 'Average MAE',
+      value: averageMae === null ? '—' : formatNumber(averageMae),
+      note: 'Mean absolute error',
     },
   ]
 
-  const columns = [
+  const filteredRuns = runs.filter((run) => {
+    const searchValue = search.toLowerCase()
+
+    const matchesSearch =
+      (run.modelName || '').toLowerCase().includes(searchValue) ||
+      (run.runId || '').toLowerCase().includes(searchValue)
+
+    const matchesFilter =
+      filter === 'All' ||
+      (filter === 'Completed' &&
+        run.runStatus?.toUpperCase() === 'COMPLETED') ||
+      (filter === 'Failed' &&
+        run.runStatus?.toUpperCase() === 'FAILED') ||
+      (filter === 'Running' &&
+        run.runStatus?.toUpperCase() === 'RUNNING')
+
+    return matchesSearch && matchesFilter
+  })
+
+  const runColumns = [
     {
-      header: 'Product',
-      cell: (row) => <b>{row.product}</b>,
+      header: 'Run ID',
+      cell: (row) => <b>{row.runId}</b>,
     },
     {
-      header: 'Forecast month',
-      cell: (row) => row.month,
+      header: 'Forecast model',
+      cell: (row) => (
+        <div>
+          <p className="font-semibold">{row.modelName}</p>
+          <p className="text-[11px] text-muted">
+            Version {row.modelVersion}
+          </p>
+        </div>
+      ),
     },
     {
-      header: 'Saved forecast',
-      cell: (row) => formatNumber(row.value),
+      header: 'Run date',
+      cell: (row) => formatDate(row.runDate),
     },
     {
-      header: 'Actual sales',
-      cell: (row) =>
-        row.hasActual
-          ? formatNumber(row.actual)
-          : 'Awaiting sales',
+      header: 'Horizon',
+      cell: (row) => `${row.forecastHorizon} periods`,
     },
     {
-      header: 'Absolute error',
-      cell: (row) =>
-        row.hasActual
-          ? formatNumber(row.error)
-          : '—',
+      header: 'Trigger',
+      cell: (row) => formatStatus(row.triggerType),
     },
     {
-      header: 'Error %',
-      cell: (row) =>
-        row.errorPercentage === null
-          ? '—'
-          : `${formatNumber(row.errorPercentage)}%`,
+      header: 'Forecasts',
+      cell: (row) => formatNumber(row.forecastCount),
     },
     {
       header: 'Status',
-      cell: (row) =>
-        row.hasActual ? (
-          <Badge tone="green">Evaluated</Badge>
-        ) : (
-          <Badge tone="amber">Pending</Badge>
-        ),
-    },
-    {
-      header: 'Saved on',
-      cell: (row) => (
-        <span className="whitespace-nowrap">
-          {new Date(row.savedAt).toLocaleDateString()}
-        </span>
-      ),
-    },
-  ]
+      cell: (row) => {
+        const status = row.runStatus?.toUpperCase()
 
-  const snapshotColumns = [
-    {
-      header: 'Forecast run',
-      cell: (row) => (
-        <b>
-          {new Date(row.savedAt).toLocaleString()}
-        </b>
-      ),
-    },
-    {
-      header: 'Products evaluated',
-      cell: (row) => row.productsEvaluated,
-    },
-    {
-      header: 'Forecast records',
-      cell: (row) => row.predictions.length,
-    },
-    {
-      header: 'Total forecast',
-      cell: (row) => formatNumber(row.totalForecast),
+        return (
+          <Badge
+            tone={
+              status === 'COMPLETED'
+                ? 'green'
+                : status === 'FAILED'
+                  ? 'red'
+                  : 'amber'
+            }
+          >
+            {formatStatus(row.runStatus)}
+          </Badge>
+        )
+      },
     },
     {
       header: 'Action',
       cell: (row) => (
         <button
-          onClick={() => {
-            if (
-              window.confirm(
-                'Delete this forecast snapshot?'
-              )
-            ) {
-              setHistory((current) =>
-                current.filter((item) => item.id !== row.id)
-              )
-            }
-          }}
-          className="font-semibold text-red-600 hover:underline"
+          onClick={() => setSelectedRunId(row.runId)}
+          className="font-semibold text-brand hover:underline"
         >
-          Delete
+          {selectedRunId === row.runId ? 'Selected' : 'View details'}
         </button>
       ),
     },
   ]
 
+  const detailColumns = [
+    {
+      header: 'Product',
+      cell: (row) => (
+        <div>
+          <p className="font-semibold">{row.productName}</p>
+          <p className="text-[11px] text-muted">{row.productId}</p>
+        </div>
+      ),
+    },
+    {
+      header: 'Period',
+      cell: (row) => (
+        <div>
+          <p>{row.periodStart || '—'}</p>
+          <p className="text-[11px] text-muted">
+            to {row.periodEnd || '—'}
+          </p>
+        </div>
+      ),
+    },
+    {
+      header: 'Predicted demand',
+      cell: (row) => formatNumber(row.predictedDemand),
+    },
+    {
+      header: 'Lower bound',
+      cell: (row) => formatNumber(row.lowerBound),
+    },
+    {
+      header: 'Upper bound',
+      cell: (row) => formatNumber(row.upperBound),
+    },
+    {
+      header: 'Actual sales',
+      cell: (row) => formatNumber(row.actualQuantity),
+    },
+    {
+      header: 'MAE',
+      cell: (row) => formatNumber(row.mae),
+    },
+    {
+      header: 'RMSE',
+      cell: (row) => formatNumber(row.rmse),
+    },
+    {
+      header: 'MAPE',
+      cell: (row) =>
+        row.mape === null || row.mape === undefined
+          ? '—'
+          : `${formatNumber(row.mape)}%`,
+    },
+  ]
+
   return (
     <div className="space-y-4">
-
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
-          <h2 className="text-lg font-bold">
-            Forecast History
-          </h2>
-
+          <h2 className="text-lg font-bold">Forecast History</h2>
           <p className="mt-1 text-xs text-muted">
-            Preserve forecast runs and evaluate predictions
-            against subsequently imported actual sales.
+            Review forecast runs saved in the IntelliStock database
+            and compare predictions with actual sales.
           </p>
         </div>
 
-        <button
-          onClick={saveSnapshot}
-          disabled={!result.predictions.length}
-          className="rounded-lg bg-brand px-4 py-2.5 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          + Save current forecast
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={exportCSV}
+            disabled={!details.length || detailsLoading}
+            className="rounded-lg border border-line bg-white px-4 py-2.5 text-xs font-bold text-brand disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Export CSV
+          </button>
+
+          <button
+            onClick={loadHistory}
+            disabled={loading}
+            className="rounded-lg bg-brand px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50"
+          >
+            {loading ? 'Refreshing...' : 'Refresh history'}
+          </button>
+        </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -306,55 +409,19 @@ export default function ForecastHistoryTab({ sales = [] }) {
       </div>
 
       <Card
-        title="Forecast Accuracy Overview"
-        subtitle="Accuracy is calculated only for saved predictions with matching actual sales."
-      >
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="rounded-xl bg-[#f6f8fb] p-4">
-            <p className="text-xs text-muted">
-              Average absolute percentage error
-            </p>
-
-            <p className="mt-2 text-2xl font-extrabold">
-              {averagePercentage === null
-                ? '—'
-                : `${formatNumber(averagePercentage)}%`}
-            </p>
-          </div>
-
-          <div className="rounded-xl bg-[#f6f8fb] p-4">
-            <p className="text-xs text-muted">
-              Evaluated forecast records
-            </p>
-
-            <p className="mt-2 text-2xl font-extrabold">
-              {evaluatedRows.length}
-            </p>
-          </div>
-        </div>
-
-        <p className="mt-3 text-[11px] leading-5 text-muted">
-          Percentage error is not calculated when actual sales
-          are zero, because division by zero is undefined.
-          The displayed average is a simple mean of the
-          available absolute percentage errors.
-        </p>
-      </Card>
-
-      <Card
-        title="Forecast vs Actual Sales"
-        subtitle="Compare each saved prediction with imported sales for the same product and month."
+        title="Saved Forecast Runs"
+        subtitle="Forecast runs retrieved from the Spring Boot backend."
       >
         <div className="mb-4 flex flex-col gap-3 sm:flex-row">
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search product ID..."
+            placeholder="Search model or run ID..."
             className="w-full rounded-lg border border-line px-3 py-2 text-xs outline-none focus:border-brand sm:max-w-xs"
           />
 
           <div className="flex flex-wrap gap-2">
-            {['All', 'Evaluated', 'Pending'].map((item) => (
+            {['All', 'Completed', 'Failed', 'Running'].map((item) => (
               <button
                 key={item}
                 onClick={() => setFilter(item)}
@@ -370,54 +437,55 @@ export default function ForecastHistoryTab({ sales = [] }) {
           </div>
         </div>
 
-        {filteredRows.length ? (
-          <Table
-            columns={columns}
-            rows={filteredRows}
-          />
+        {loading ? (
+          <p className="py-10 text-center text-xs text-muted">
+            Loading forecast history...
+          </p>
+        ) : error ? (
+          <div className="py-8 text-center">
+            <p className="font-semibold text-red-600">
+              Failed to load forecast history
+            </p>
+            <p className="mt-2 text-xs text-muted">{error}</p>
+          </div>
+        ) : filteredRuns.length ? (
+          <Table columns={runColumns} rows={filteredRuns} />
         ) : (
           <div className="py-10 text-center">
-            <p className="font-semibold">
-              No forecast records found
-            </p>
-
+            <p className="font-semibold">No forecast runs found</p>
             <p className="mt-1 text-xs text-muted">
-              Save a forecast snapshot to begin tracking
-              forecast history and performance.
+              No saved runs match your current search or filter.
             </p>
           </div>
         )}
       </Card>
 
       <Card
-        title="Saved Forecast Runs"
-        subtitle="Previously saved forecast snapshots."
+        title="Forecast Run Details"
+        subtitle={
+          selectedRunId
+            ? `Product-level predictions for ${selectedRunId}`
+            : 'Select a forecast run above to inspect its predictions.'
+        }
       >
-        {history.length ? (
-          <Table
-            columns={snapshotColumns}
-            rows={history}
-          />
+        {detailsLoading ? (
+          <p className="py-10 text-center text-xs text-muted">
+            Loading forecast details...
+          </p>
+        ) : detailsError ? (
+          <p className="py-8 text-center text-xs text-red-600">
+            {detailsError}
+          </p>
+        ) : details.length ? (
+          <Table columns={detailColumns} rows={details} />
         ) : (
           <div className="py-8 text-center text-xs text-muted">
-            No forecast snapshots have been saved yet.
+            {selectedRunId
+              ? 'This forecast run has no product-level forecast records.'
+              : 'Select a run to view its forecast records.'}
           </div>
         )}
       </Card>
-
-      <div className="rounded-xl border border-[#cfe0ff] bg-[#f2f7ff] p-4 text-xs leading-5 text-[#2a4a85]">
-        <b>How forecast history works</b>
-
-        <p className="mt-1">
-          Save a forecast to preserve its predictions.
-          When you later import actual sales for the same
-          product and month, the system matches the records
-          and calculates the forecast error. Existing
-          snapshots remain unchanged when new sales are
-          imported.
-        </p>
-      </div>
-
     </div>
   )
 }

@@ -38,7 +38,7 @@ export function buildDashboard(result, monthIndex = 0) {
   const mean = (values) => values.reduce((a, b) => a + b, 0) / values.length
   const blend = result.backtest.filter((r) => r.model === 'Blend (best 2)')
   const stats = [
-    { label: 'Forecast horizon', value: `${months.length} months`, note: `Monthly totals · up to ${result.weeks_ahead} weeks ahead` },
+    { label: 'Forecast horizon', value: `${months.length} months`, note: `${months.length} monthly periods · ${months[0].label} – ${months[months.length - 1].label}` },
     {
       label: 'Average confidence',
       value: `${Math.round(mean(result.forecasts.map((r) => r.confidence_score)) * 100)}%`,

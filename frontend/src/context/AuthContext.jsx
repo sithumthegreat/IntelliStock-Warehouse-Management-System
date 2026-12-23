@@ -1,299 +1,218 @@
+﻿
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 
-import { createContext, useContext, useEffect, useState } from 'react'
-import { DEMO_ACCOUNTS, DEMO_PASSWORD, needsApproval } from '../config/roles'
+import keycloak, { initializeKeycloak } from '../auth/keycloak';
 
-const VERIFY_TTL = 24 * 60 * 60 * 1000
-const RESEND_COOLDOWN = 60 * 1000
-const STORE = 'intellistock_auth'
-const SESSION = 'intellistock_session'
+const ROLE_MAP = {
+  administrator: 'Administrator',
+  warehouse_manager: 'Warehouse Manager',
+  warehouse_staff: 'Warehouse Staff',
+  requesting_entity: 'Requesting Entity',
+  supplier: 'Supplier',
+};
 
-const OLD_MANAGER_EMAIL = 'manager@intellistock.demo'
-const NEW_MANAGER_EMAIL = 'helshi@intellistock.lk'
-
-const seedUsers = Object.entries(DEMO_ACCOUNTS).map(([role, d]) => ({
-  name: d.name,
-  email: d.email,
-  role,
-  status: 'Active',
-  verified: true,
-  password: DEMO_PASSWORD,
-}))
-
-// Load saved users and migrate the old Warehouse Manager email.
-const load = () => {
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORE))
-
-    if (saved?.users) {
-      const updatedUsers = saved.users.map((user) => {
-        if (
-          user.role === 'Warehouse Manager' ||
-          user.email === OLD_MANAGER_EMAIL
-        ) {
-          return {
-            ...user,
-            name: 'Helshi Jayasekara',
-            email: NEW_MANAGER_EMAIL,
-            role: 'Warehouse Manager',
-          }
-        }
-
-        return user
-      })
-
-      return {
-        ...saved,
-        users: updatedUsers,
-      }
-    }
-  } catch {
-    // Ignore corrupted saved data.
-  }
-
-  return {
-    users: seedUsers,
-    usedTokens: {},
-  }
-}
-
-const newToken = () => ({
-  token:
-    'vt_' +
-    Math.random().toString(36).slice(2, 10) +
-    Date.now().toString(36),
-  expires: Date.now() + VERIFY_TTL,
-  resendAt: Date.now() + RESEND_COOLDOWN,
-})
-
-const AuthContext = createContext(null)
+const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-  const [data, setData] = useState(load)
+  const [initialized, setInitialized] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [accessToken, setAccessToken] = useState(null);
 
-  const [currentEmail, setCurrentEmail] = useState(() =>
-    sessionStorage.getItem(SESSION)
-  )
-
-  const { users, usedTokens } = data
-
-  // Save account information after every change.
   useEffect(() => {
-    localStorage.setItem(STORE, JSON.stringify(data))
-  }, [data])
+    let mounted = true;
 
-  // Migrate an existing Warehouse Manager session.
-  useEffect(() => {
-    if (currentEmail === OLD_MANAGER_EMAIL) {
-      sessionStorage.setItem(SESSION, NEW_MANAGER_EMAIL)
-      setCurrentEmail(NEW_MANAGER_EMAIL)
-    }
-  }, [currentEmail])
+    const clearAuthState = () => {
+      if (!mounted) return;
 
-  const findUser = (email) =>
-    users.find((u) => u.email === email.trim().toLowerCase())
+      setAuthenticated(false);
+      setCurrentUser(null);
+      setAccessToken(null);
+    };
 
-  const patchUser = (email, patch) =>
-    setData((d) => ({
-      ...d,
-      users: d.users.map((u) =>
-        u.email === email ? { ...u, ...patch } : u
-      ),
-    }))
+    const updateUser = () => {
+      if (!mounted) return;
 
-  // Only an Active account counts as signed in.
-  const currentUser =
-    users.find(
-      (u) => u.email === currentEmail && u.status === 'Active'
-    ) ?? null
+      const token = keycloak.tokenParsed;
+      window.getIntelliStockToken = () => keycloak.token;
 
-  const register = ({ name, email, password, role }) => {
-    email = email.trim().toLowerCase()
-
-    const existing = findUser(email)
-
-    if (existing && existing.status !== 'Unverified') {
-      return { ok: false, code: 'exists' }
-    }
-
-    if (existing) {
-      patchUser(email, {
-        name,
-        role,
-        password,
-        ...newToken(),
-      })
-    } else {
-      setData((d) => ({
-        ...d,
-        users: [
-          ...d.users,
-          {
-            name,
-            email,
-            role,
-            password,
-            status: 'Unverified',
-            verified: false,
-            ...newToken(),
-          },
-        ],
-      }))
-    }
-
-    return { ok: true, email }
-  }
-
-  const login = (email, password) => {
-    const user = findUser(email)
-
-    if (!user || user.password !== password) {
-      return { ok: false, code: 'invalid' }
-    }
-
-    const blocked = {
-      Unverified: 'unverified',
-      'Pending approval': 'pending',
-      Suspended: 'suspended',
-      Archived: 'archived',
-    }[user.status]
-
-    if (blocked) {
-      return {
-        ok: false,
-        code: blocked,
-        email: user.email,
+      if (!token) {
+        clearAuthState();
+        return;
       }
-    }
 
-    sessionStorage.setItem(SESSION, user.email)
-    setCurrentEmail(user.email)
+      const clientRoles =
+        token.resource_access?.['intellistock-api']?.roles ?? [];
 
-    return { ok: true, user }
-  }
+      const roles = clientRoles
+        .map((role) => ROLE_MAP[role])
+        .filter(Boolean);
+
+      setCurrentUser({
+        id: token.sub,
+        name: token.name || token.preferred_username,
+        email: token.email,
+        username: token.preferred_username,
+        roles,
+        role: roles[0] ?? null,
+        status: 'Active',
+      });
+
+      setAccessToken(keycloak.token);
+      setAuthenticated(true);
+    };
+
+    const handleTokenExpired = async () => {
+      try {
+        await keycloak.updateToken(30);
+
+        if (mounted && keycloak.authenticated) {
+          updateUser();
+        }
+      } catch (error) {
+        console.error('Keycloak token refresh failed:', error);
+
+        clearAuthState();
+        keycloak.clearToken();
+      }
+    };
+
+    // Register callbacks before initialization.
+    keycloak.onAuthSuccess = updateUser;
+    keycloak.onAuthRefreshSuccess = updateUser;
+    keycloak.onAuthLogout = clearAuthState;
+    keycloak.onTokenExpired = handleTokenExpired;
+
+    keycloak.onAuthRefreshError = () => {
+      console.error('Keycloak authentication refresh failed.');
+      clearAuthState();
+    };
+
+    const initialize = async () => {
+      try {
+        const isAuthenticated = await initializeKeycloak();
+
+        if (!mounted) return;
+
+        if (isAuthenticated) {
+          updateUser();
+        } else {
+          clearAuthState();
+        }
+      } catch (error) {
+        console.error('Keycloak initialization failed:', error);
+
+        clearAuthState();
+      } finally {
+        if (mounted) {
+          setInitialized(true);
+        }
+      }
+    };
+
+    initialize();
+
+    return () => {
+      mounted = false;
+
+      keycloak.onAuthSuccess = null;
+      keycloak.onAuthRefreshSuccess = null;
+      keycloak.onAuthLogout = null;
+      keycloak.onTokenExpired = null;
+      keycloak.onAuthRefreshError = null;
+    };
+  }, []);
+
+  const login = () => {
+    return keycloak.login();
+  };
 
   const logout = () => {
-    sessionStorage.removeItem(SESSION)
-    setCurrentEmail(null)
-  }
+    return keycloak.logout({
+      redirectUri: window.location.origin + '/login',
+    });
+  };
 
-  // Email verification.
-  const resend = (email) => {
-    const u = findUser(email)
+  const getAccessToken = async () => {
+    if (!keycloak.authenticated) return null;
 
-    if (!u || u.status !== 'Unverified') {
-      return { ok: false }
+    try {
+      await keycloak.updateToken(30);
+      return keycloak.token;
+    } catch (error) {
+      console.error('Unable to retrieve a valid access token:', error);
+
+      setAuthenticated(false);
+      setCurrentUser(null);
+      setAccessToken(null);
+
+      keycloak.clearToken();
+
+      return null;
     }
+  };
 
-    const wait = Math.ceil((u.resendAt - Date.now()) / 1000)
+  // Registration and account verification are managed by Keycloak.
+  const register = () => ({
+    ok: false,
+    code: 'managed-by-keycloak',
+  });
 
-    if (wait > 0) {
-      return { ok: false, wait }
-    }
+  const resend = () => ({
+    ok: false,
+    code: 'managed-by-keycloak',
+  });
 
-    patchUser(email, newToken())
+  const verifyToken = () => ({
+    status: 'managed-by-keycloak',
+  });
 
-    return { ok: true }
-  }
+  const changeEmail = () => ({
+    ok: false,
+    code: 'managed-by-keycloak',
+  });
 
-  const changeEmail = (oldEmail, newEmail) => {
-    newEmail = newEmail.trim().toLowerCase()
+  const setStatus = () => ({
+    ok: false,
+    code: 'managed-by-administration-api',
+  });
 
-    if (findUser(newEmail)) {
-      return { ok: false, code: 'taken' }
-    }
+  const findUser = (email) =>
+    currentUser?.email?.toLowerCase() === email?.trim().toLowerCase()
+      ? currentUser
+      : null;
 
-    patchUser(oldEmail, {
-      email: newEmail,
-      ...newToken(),
-    })
-
-    if (currentEmail === oldEmail) {
-      sessionStorage.setItem(SESSION, newEmail)
-      setCurrentEmail(newEmail)
-    }
-
-    return { ok: true, email: newEmail }
-  }
-
-  const verifyToken = (token) => {
-    const u = users.find((x) => x.token === token)
-
-    if (!u) {
-      const used = usedTokens[token]
-
-      return used
-        ? { status: 'used', email: used }
-        : { status: 'invalid' }
-    }
-
-    if (Date.now() > u.expires) {
-      return {
-        status: 'expired',
-        email: u.email,
-      }
-    }
-
-    const pending = needsApproval(u.role)
-
-    setData((d) => ({
-      usedTokens: {
-        ...d.usedTokens,
-        [token]: u.email,
-      },
-      users: d.users.map((x) =>
-        x.email === u.email
-          ? {
-              ...x,
-              verified: true,
-              status: pending ? 'Pending approval' : 'Active',
-              token: null,
-            }
-          : x
-      ),
-    }))
-
-    return {
-      status: pending ? 'pending' : 'ok',
-      email: u.email,
-    }
-  }
-
-  // Administration account status management.
-  const setStatus = (email, status) => {
-    const u = findUser(email)
-
-    if (!u || email === currentEmail) {
-      return { ok: false }
-    }
-
-    patchUser(email, {
-      status:
-        status === 'Active' && !u.verified
-          ? 'Unverified'
-          : status,
-    })
-
-    return { ok: true }
-  }
-
-  const value = {
-    users,
-    currentUser,
-    findUser,
-    register,
-    login,
-    logout,
-    resend,
-    changeEmail,
-    verifyToken,
-    setStatus,
-  }
+  const value = useMemo(
+    () => ({
+      initialized,
+      authenticated,
+      currentUser,
+      accessToken,
+      users: currentUser ? [currentUser] : [],
+      login,
+      logout,
+      getAccessToken,
+      register,
+      resend,
+      verifyToken,
+      changeEmail,
+      setStatus,
+      findUser,
+    }),
+    [initialized, authenticated, currentUser, accessToken]
+  );
 
   return (
     <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
-  )
+  );
 }
 
-export const useAuth = () => useContext(AuthContext)
+export const useAuth = () => useContext(AuthContext);
