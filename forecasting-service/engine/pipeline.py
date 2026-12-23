@@ -1,8 +1,10 @@
 """The whole forecasting run in one function, used by the command line and by the web service."""
 import pandas as pd
 
+import numpy as np
 from .backtest import HORIZON, MIN_TRAIN, choose_blend, run_backtest, score_models, scores, to_wide
 from .forecast import weekly_forecast
+from .explainability import explain_ensemble_monthly_prediction
 from .intervals import relative_sigma
 from .models import build_models
 from .monthly import monthly_forecast, monthly_history, target_months, weeks_needed
@@ -24,7 +26,7 @@ def to_weekly(sales):
     return weekly
 
 
-def run_pipeline(sales, months=3, as_of=None):
+def run_pipeline(sales, months=3, as_of=None, events=None):
     """sales: a table with columns product_id, week (a date) and quantity."""
     weekly_sales = to_weekly(sales)
     wide = to_wide(weekly_sales)
@@ -59,6 +61,7 @@ def run_pipeline(sales, months=3, as_of=None):
     mix = {p: ", ".join(f"{m} {w:.0%}" for m, w in weights[p].items()) for p in products}
     result = monthly_forecast(weekly, products, wide.index.max() + pd.Timedelta(days=7),
                               values.mean(axis=0), sigma, month_ranges, mix)
+    result = apply_business_events(result, events or [])
     result["period_start"] = result["period_start"].astype(str)
     result["period_end"] = result["period_end"].astype(str)
 
@@ -74,3 +77,54 @@ def run_pipeline(sales, months=3, as_of=None):
         "forecasts": result.to_dict("records"),
         "history": monthly_history(wide),
     }
+
+def apply_business_events(result, events):
+    """Apply business-event impacts proportionally to overlapping forecast days."""
+    if not events or result.empty:
+        return result
+
+    result = result.copy()
+
+    for index, row in result.iterrows():
+        product_id = row["product_id"]
+        period_start = pd.Timestamp(row["period_start"]).normalize()
+        period_end = pd.Timestamp(row["period_end"]).normalize()
+
+        days = pd.date_range(period_start, period_end, freq="D")
+        daily_factors = []
+
+        applicable_events = []
+
+        for event in events:
+            event_start = pd.Timestamp(event.start_date).normalize()
+            event_end = pd.Timestamp(event.end_date).normalize()
+
+            if event_end < period_start or event_start > period_end:
+                continue
+
+            product_impacts = {
+                impact.product_id: impact.impact_factor
+                for impact in event.product_impacts
+            }
+
+            factor = product_impacts.get(product_id, event.impact_factor)
+
+            applicable_events.append((event_start, event_end, float(factor)))
+
+        for day in days:
+            combined_factor = 1.0
+
+            for event_start, event_end, factor in applicable_events:
+                if event_start <= day <= event_end:
+                    combined_factor *= factor
+
+            daily_factors.append(combined_factor)
+
+        average_factor = float(np.mean(daily_factors))
+
+        for column in ("predicted_demand", "lower_bound", "upper_bound"):
+            result.at[index, column] = round(
+                float(row[column]) * average_factor, 1
+            )
+
+    return result
