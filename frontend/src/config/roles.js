@@ -1,34 +1,131 @@
-export const ROLE_INFO = {
-  Administrator: { icon: '♛', text: 'Users, roles and system settings' },
-  'Warehouse Manager': { icon: '▦', text: 'Forecasts, approvals and procurement' },
-  'Warehouse Staff': { icon: '▤', text: 'Stock levels and goods receiving' },
-  'Requesting Entity': { icon: '☷', text: 'Submit and track stock requests' },
-  Supplier: { icon: '⇄', text: 'Respond to purchase orders' },
-}
+﻿export const ROLE_INFO = {
+  Administrator: {
+    icon: '\u265B',
+    text: 'Users, roles and system settings',
+  },
+  'Warehouse Manager': {
+    icon: '\u25A6',
+    text: 'Forecasts, approvals and procurement',
+  },
+  'Warehouse Staff': {
+    icon: '\u25A4',
+    text: 'Stock levels and goods receiving',
+  },
+  'Requesting Entity': {
+    icon: '\u2637',
+    text: 'Submit and track stock requests',
+  },
+  Supplier: {
+    icon: '\u21C4',
+    text: 'Respond to purchase orders',
+  },
+};
 
-export const ROLES = Object.keys(ROLE_INFO)
+export const ROLES = Object.keys(ROLE_INFO);
 
-export const PRIVILEGED_ROLES = ['Administrator', 'Warehouse Manager']
-export const needsApproval = (role) => PRIVILEGED_ROLES.includes(role)
-
+// Page-level permissions
 export const ROLE_PAGES = {
-  Administrator: ['/dashboard', '/analytics', '/what-if', '/administration', '/notifications', '/profile', '/help'],
-  'Warehouse Manager': ['/dashboard', '/forecasting', '/import', '/inventory', '/requests', '/suppliers', '/goods-received', '/analytics', '/what-if', '/notifications', '/profile', '/help','/stock-movements'],
-  'Warehouse Staff': ['/dashboard', '/inventory', '/goods-received', '/notifications', '/profile', '/help','/stock-movements'],
-  'Requesting Entity': ['/requests', '/notifications', '/profile', '/help'],
-  Supplier: ['/supplier-portal', '/notifications', '/profile', '/help'],
-}
+  Administrator: [
+    '/dashboard',
+    '/analytics',
+    '/supplier-reliability',
+    '/reports',
+    '/what-if',
+    '/administration',
+    '/notifications',
+    '/profile',
+    '/help',
+  ],
 
-export const canAccess = (role, pathname) =>
-  (ROLE_PAGES[role] ?? []).some((p) => pathname === p || pathname.startsWith(p + '/'))
+  'Warehouse Manager': [
+    '/dashboard',
+    '/forecasting',
+    '/import',
+    '/inventory',
+    '/requests',
+    '/suppliers',
+    '/goods-received',
+    '/stock-movements',
+    '/analytics',
+    '/supplier-reliability',
+    '/reports',
+    '/what-if',
+    '/notifications',
+    '/profile',
+    '/help',
+  ],
 
-export const landingFor = (role) => ROLE_PAGES[role]?.[0] ?? '/login'
+  'Warehouse Staff': [
+    '/dashboard',
+    '/inventory',
+    '/goods-received',
+    '/stock-movements',
+    '/notifications',
+    '/profile',
+    '/help',
+  ],
 
-export const DEMO_PASSWORD = 'intellistock'
-export const DEMO_ACCOUNTS = {
-  Administrator: { name: 'Minuka De Silva', email: 'minuka@intellistock.demo' },
-  'Warehouse Manager': { name: 'Warehouse Manager', email: 'manager@intellistock.demo' },
-  'Warehouse Staff': { name: 'Warehouse Staff', email: 'staff@intellistock.demo' },
-  'Requesting Entity': { name: 'Retail Outlet User', email: 'retail@intellistock.demo' },
-  Supplier: { name: 'Supplier Partner', email: 'supplier@intellistock.demo' },
-}
+  'Requesting Entity': [
+    '/requests',
+    '/notifications',
+    '/profile',
+    '/help',
+  ],
+
+  Supplier: [
+    '/supplier-portal',
+    '/notifications',
+    '/profile',
+    '/help',
+  ],
+};
+
+export const canAccess = (role, pathname) => {
+  return (ROLE_PAGES[role] ?? []).some(
+    (path) =>
+      pathname === path ||
+      pathname.startsWith(`${path}/`)
+  );
+};
+
+export const canAccessAnyRole = (roles, pathname) => {
+  return (
+    Array.isArray(roles) &&
+    roles.some((role) => canAccess(role, pathname))
+  );
+};
+
+export const landingFor = (role) =>
+  ROLE_PAGES[role]?.[0] ?? '/login';
+
+// Action-level permissions
+export const ACTION_ROLES = {
+  approveForecasts: ['Warehouse Manager'],
+  importSalesData: ['Warehouse Manager'],
+  manageUsers: ['Administrator'],
+  manageProcurement: ['Warehouse Manager'],
+  viewStockLevels: [
+    'Warehouse Manager',
+    'Warehouse Staff',
+  ],
+  viewAnalytics: [
+    'Administrator',
+    'Warehouse Manager',
+  ],
+};
+
+export const canPerformAction = (role, action) => {
+  return (ACTION_ROLES[action] ?? []).includes(role);
+};
+
+export const canPerformActionWithAnyRole = (
+  roles,
+  action
+) => {
+  return (
+    Array.isArray(roles) &&
+    roles.some((role) =>
+      canPerformAction(role, action)
+    )
+  );
+};
