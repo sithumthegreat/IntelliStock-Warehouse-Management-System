@@ -1,498 +1,790 @@
-import React, { useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useRole } from '../context/RoleContext';
+import {
+  createSupportTicket,
+  deleteSupportTicket,
+  fetchSupportTickets,
+  respondToSupportTicket,
+  updateSupportTicket,
+  updateSupportTicketStatus,
+} from '../api/SupportApi';
 
 /*
-HELP & SUPPORT PAGE
-Owner: dahami dias (Index: 245022A)
-Purpose: Provides quick-access navigation cards, real-time searchable FAQs,
-an inline and modal support request workflow, local submission confirmation,
-and current prototype system status indicators.
+  ============================================================
+  HELP & SUPPORT PAGE
+  Owner: Dahami Dias (Index: 245022A)
+  Purpose: Role-based support ticket CRUD connected to Spring Boot & Neon DB.
+  - Non-Admin roles: Submit tickets, view their own tickets, and edit/delete while OPEN.
+  - Administrator: View all tickets, reply, and update status (OPEN / IN_PROGRESS / RESOLVED / CLOSED).
+  ============================================================
 */
 
-const FAQ_ITEMS = [
-  {
-    id: 'import-sales',
-    question: 'How do I import sales data?',
-    answer:
-      'Navigate to Import Center from the left workspace menu, download the CSV template if needed, and upload your historical monthly sales file to validate SKU codes and quantities.',
-  },
-  {
-    id: 'forecasts-generated',
-    question: 'How are forecasts generated?',
-    answer:
-      'IntelliStock evaluates historical monthly demand per SKU using Moving Average, Weighted Moving Average, and Linear Regression models, automatically selecting the lowest-error model.',
-  },
-  {
-    id: 'create-po',
-    question: 'How do I create a purchase order?',
-    answer:
-      'Open Inventory Optimization or Supplier Selection, review low-stock recommendations against safety stock thresholds, and generate a draft purchase order for supplier approval.',
-  },
-  {
-    id: 'record-delivery',
-    question: 'How do I record a delivery?',
-    answer:
-      'Go to Goods Received, select the open purchase order in transit, verify received unit quantities, and confirm intake to update available warehouse stock.',
-  },
-  {
-    id: 'user-roles',
-    question: 'How do user roles work?',
-    answer:
-      'Role-based access controls determine which workspace modules are visible—such as Requesting Entity users submitting stock requests and Warehouse Managers approving replenishment.',
-  },
-  {
-    id: 'changes-saved',
-    question: 'Will my changes be saved?',
-    answer:
-      'Connected inventory and request workflows persist to the backend database, while local prototype forms and simulation scenarios display an on-screen confirmation.',
-  },
-]
+// --- Role & Form Validation Constants ---
+const ADMIN_ROLE = 'Administrator';
+const MIN_SUBJECT_LENGTH = 5;
+const MAX_SUBJECT_LENGTH = 120;
+const MIN_DETAILS_LENGTH = 10;
+const MAX_DETAILS_LENGTH = 1000;
 
-const SYSTEM_STATUS_ITEMS = [
-  {
-    id: 'frontend',
-    title: 'Frontend interface',
-    subtitle: 'Running in your browser.',
-    badge: 'Available',
-    badgeStyle: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-    iconType: 'check',
-  },
-  {
-    id: 'backend',
-    title: 'Backend and database',
-    subtitle: 'Not configured for this prototype.',
-    badge: 'Not connected',
-    badgeStyle: 'bg-amber-50 text-amber-700 border-amber-200',
-    iconType: 'warning',
-  },
-  {
-    id: 'tracking',
-    title: 'Request tracking',
-    subtitle: 'Request statuses use demonstration data.',
-    badge: 'Preview mode',
-    badgeStyle: 'bg-amber-50 text-amber-700 border-amber-200',
-    iconType: 'warning',
-  },
-]
-
+// --- Dropdown Options ---
 const TOPIC_OPTIONS = [
   'General question',
   'Stock request & approval workflow',
   'Inventory & safety stock discrepancy',
   'Demand forecasting & data import',
   'Account & role permissions',
-]
+];
 
+const PRIORITY_OPTIONS = [
+  { value: 'LOW', label: 'Low', style: 'bg-slate-100 text-slate-700 border-slate-200' },
+  { value: 'MEDIUM', label: 'Medium', style: 'bg-blue-50 text-blue-700 border-blue-200' },
+  { value: 'HIGH', label: 'High', style: 'bg-amber-50 text-amber-700 border-amber-200' },
+  { value: 'URGENT', label: 'Urgent', style: 'bg-red-50 text-red-700 border-red-200' },
+];
+
+const STATUS_OPTIONS = ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'];
+const STATUS_FILTER_OPTIONS = ['ALL', ...STATUS_OPTIONS];
+
+// --- Tailwind Badge Styles per Status ---
+const STATUS_BADGE_STYLES = {
+  OPEN: 'bg-blue-50 text-blue-700 border-blue-200',
+  IN_PROGRESS: 'bg-amber-50 text-amber-700 border-amber-200',
+  RESOLVED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  CLOSED: 'bg-slate-100 text-slate-600 border-slate-200',
+};
+
+// --- Initial Blank Form State ---
+const EMPTY_FORM = {
+  topic: TOPIC_OPTIONS[0],
+  priority: 'MEDIUM',
+  subject: '',
+  details: '',
+};
+
+// ============================================================
+// HELPER FUNCTIONS
+// ============================================================
+
+// Returns Tailwind CSS classes for a ticket's priority badge
+function getPriorityStyle(priority) {
+  const match = PRIORITY_OPTIONS.find((item) => item.value === priority);
+  return match ? match.style : PRIORITY_OPTIONS[1].style;
+}
+
+// Converts enum strings like "IN_PROGRESS" into "IN PROGRESS" for display
+function formatStatusLabel(status) {
+  return String(status || 'OPEN').replaceAll('_', ' ');
+}
+
+// Client-side validation run before sending Create or Edit requests to the backend
+function validateTicketForm(form) {
+  const errors = {};
+  const trimmedSubject = form.subject.trim();
+  const trimmedDetails = form.details.trim();
+
+  if (trimmedSubject.length < MIN_SUBJECT_LENGTH) {
+    errors.subject = `Subject must be at least ${MIN_SUBJECT_LENGTH} characters.`;
+  } else if (trimmedSubject.length > MAX_SUBJECT_LENGTH) {
+    errors.subject = `Subject cannot exceed ${MAX_SUBJECT_LENGTH} characters.`;
+  }
+
+  if (trimmedDetails.length < MIN_DETAILS_LENGTH) {
+    errors.details = `Please provide at least ${MIN_DETAILS_LENGTH} characters of detail.`;
+  } else if (trimmedDetails.length > MAX_DETAILS_LENGTH) {
+    errors.details = `Details cannot exceed ${MAX_DETAILS_LENGTH} characters.`;
+  }
+
+  return errors;
+}
+
+// ============================================================
+// REUSABLE TICKET FORM COMPONENT (Used for both Create & Edit)
+// ============================================================
+function SupportTicketForm({
+  formData,
+  onChange,
+  onSubmit,
+  onCancel,
+  errors,
+  isSubmitting,
+  submitLabel,
+  idPrefix, // Keeps HTML input IDs unique when both Create & Edit forms exist on screen
+}) {
+  return (
+    <form onSubmit={onSubmit} noValidate className="space-y-4">
+      {/* Topic & Priority Row */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label
+            htmlFor={`${idPrefix}-topic`}
+            className="block text-xs font-semibold text-slate-700 mb-1.5"
+          >
+            Topic
+          </label>
+          <select
+            id={`${idPrefix}-topic`}
+            value={formData.topic}
+            onChange={(e) => onChange('topic', e.target.value)}
+            className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-lg text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+          >
+            {TOPIC_OPTIONS.map((topic) => (
+              <option key={topic} value={topic}>
+                {topic}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label
+            htmlFor={`${idPrefix}-priority`}
+            className="block text-xs font-semibold text-slate-700 mb-1.5"
+          >
+            Priority
+          </label>
+          <select
+            id={`${idPrefix}-priority`}
+            value={formData.priority}
+            onChange={(e) => onChange('priority', e.target.value)}
+            className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-lg text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+          >
+            {PRIORITY_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Subject Input */}
+      <div>
+        <label
+          htmlFor={`${idPrefix}-subject`}
+          className="block text-xs font-semibold text-slate-700 mb-1.5"
+        >
+          Subject
+        </label>
+        <input
+          id={`${idPrefix}-subject`}
+          type="text"
+          maxLength={MAX_SUBJECT_LENGTH}
+          value={formData.subject}
+          onChange={(e) => onChange('subject', e.target.value)}
+          placeholder="Briefly describe the issue"
+          className={`w-full px-3.5 py-2.5 bg-white border rounded-lg text-xs text-slate-700 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+            errors.subject ? 'border-red-300' : 'border-gray-200'
+          }`}
+        />
+        {errors.subject && (
+          <p className="text-[11px] text-red-600 mt-1">{errors.subject}</p>
+        )}
+      </div>
+
+      {/* Details Textarea & Character Counter */}
+      <div>
+        <label
+          htmlFor={`${idPrefix}-details`}
+          className="block text-xs font-semibold text-slate-700 mb-1.5"
+        >
+          Details
+        </label>
+        <textarea
+          id={`${idPrefix}-details`}
+          rows={4}
+          maxLength={MAX_DETAILS_LENGTH}
+          value={formData.details}
+          onChange={(e) => onChange('details', e.target.value)}
+          placeholder="What were you trying to do? What happened?"
+          className={`w-full px-3.5 py-2.5 bg-white border rounded-lg text-xs text-slate-700 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none ${
+            errors.details ? 'border-red-300' : 'border-gray-200'
+          }`}
+        />
+        <div className="flex items-center justify-between mt-1">
+          {errors.details ? (
+            <p className="text-[11px] text-red-600">{errors.details}</p>
+          ) : (
+            <span />
+          )}
+          <span className="text-[11px] text-slate-400">
+            {formData.details.length}/{MAX_DETAILS_LENGTH}
+          </span>
+        </div>
+      </div>
+
+      {/* Form Action Buttons */}
+      <div className="flex items-center justify-end gap-3 pt-1">
+        {onCancel && (
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={isSubmitting}
+            className="px-4 py-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer disabled:opacity-60"
+          >
+            Cancel
+          </button>
+        )}
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="bg-[#2563eb] hover:bg-blue-700 text-white py-2.5 px-5 rounded-lg text-xs font-semibold transition-colors shadow-sm cursor-pointer disabled:opacity-60"
+        >
+          {isSubmitting ? 'Saving...' : submitLabel}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// ============================================================
+// MAIN PAGE COMPONENT
+// ============================================================
 export default function HelpSupportPage() {
-  const navigate = useNavigate()
-  const faqSectionRef = useRef(null)
+  // Get the current user's role from Keycloak / RoleContext
+  const { currentRole } = useRole();
+  const isAdmin = currentRole === ADMIN_ROLE;
+  const formSectionRef = useRef(null); // Used by the "+ New ticket" button to scroll down
 
-  const [searchQuery, setSearchQuery] = useState('')
-  const [openFaqId, setOpenFaqId] = useState(null)
+  // --- Ticket List & Page Status State ---
+  const [tickets, setTickets] = useState([]);
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [isLoadingTickets, setIsLoadingTickets] = useState(true);
+  const [ticketError, setTicketError] = useState('');
+  const [feedbackMessage, setFeedbackMessage] = useState('');
 
-  const [inlineForm, setInlineForm] = useState({
-    topic: 'General question',
-    subject: '',
-    details: '',
-  })
+  // --- Create Ticket Form State (non-Admin roles) ---
+  const [formData, setFormData] = useState(EMPTY_FORM);
+  const [formErrors, setFormErrors] = useState({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const [isRequestModalOpen, setIsRequestModalOpen] = useState(false)
-  const [modalForm, setModalForm] = useState({
-    topic: 'General question',
-    subject: '',
-    details: '',
-  })
+  // --- Edit Ticket Modal State (non-Admin roles, OPEN tickets only) ---
+  const [editingTicket, setEditingTicket] = useState(null);
+  const [editFormData, setEditFormData] = useState(EMPTY_FORM);
+  const [editErrors, setEditErrors] = useState({});
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
 
-  const [isSubmittedModalOpen, setIsSubmittedModalOpen] = useState(false)
+  // --- Review & Respond Modal State (Administrator only) ---
+  const [reviewingTicket, setReviewingTicket] = useState(null);
+  const [adminResponseText, setAdminResponseText] = useState('');
+  const [adminNextStatus, setAdminNextStatus] = useState('IN_PROGRESS');
+  const [isSavingResponse, setIsSavingResponse] = useState(false);
 
-  const filteredFaqs = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase()
-    if (!q) return FAQ_ITEMS
-    return FAQ_ITEMS.filter(
-      (item) =>
-        item.question.toLowerCase().includes(q) ||
-        item.answer.toLowerCase().includes(q)
-    )
-  }, [searchQuery])
+  // ============================================================
+  // DATA FETCHING (GET /api/support-tickets)
+  // ============================================================
+  const loadTickets = useCallback(async (selectedStatus, role) => {
+    setIsLoadingTickets(true);
+    setTicketError('');
+    try {
+      const data = await fetchSupportTickets(selectedStatus, role);
+      setTickets(Array.isArray(data) ? data : []);
+    } catch (error) {
+      setTickets([]);
+      setTicketError(error.message || 'Support service is currently unavailable.');
+    } finally {
+      setIsLoadingTickets(false);
+    }
+  }, []);
 
-  const handleToggleFaq = (id) => {
-    setOpenFaqId((prev) => (prev === id ? null : id))
-  }
+  // Re-fetch tickets whenever the status filter or logged-in role changes
+  useEffect(() => {
+    if (!currentRole) return;
+    loadTickets(statusFilter, currentRole);
+  }, [loadTickets, statusFilter, currentRole]);
 
-  const handleUnderstandStatuses = () => {
-    setOpenFaqId('user-roles')
-    faqSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
+  // Smoothly scrolls non-Admin users down to the Submit Ticket form
+  const handleScrollToForm = () => {
+    formSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
-  const handleInlineSubmit = (e) => {
-    e.preventDefault()
-    setInlineForm({ topic: 'General question', subject: '', details: '' })
-    setIsSubmittedModalOpen(true)
-  }
+  // ============================================================
+  // CREATE TICKET HANDLERS (POST /api/support-tickets)
+  // ============================================================
+  const handleCreateFieldChange = (field, value) => {
+    setFormData((prev) => ({ ...prev, [field]: value }));
+    if (formErrors[field]) {
+      setFormErrors((prev) => ({ ...prev, [field]: '' }));
+    }
+  };
 
-  const handleModalSubmit = (e) => {
-    e.preventDefault()
-    setIsRequestModalOpen(false)
-    setModalForm({ topic: 'General question', subject: '', details: '' })
-    setIsSubmittedModalOpen(true)
-  }
+  const handleCreateSubmit = async (e) => {
+    e.preventDefault();
+    setFeedbackMessage('');
+    setTicketError('');
 
+    const validationErrors = validateTicketForm(formData);
+    if (Object.keys(validationErrors).length > 0) {
+      setFormErrors(validationErrors);
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const created = await createSupportTicket({
+        topic: formData.topic,
+        priority: formData.priority,
+        subject: formData.subject.trim(),
+        details: formData.details.trim(),
+        createdBy: currentRole,
+        createdByRole: currentRole,
+      });
+      setFormData(EMPTY_FORM);
+      setFormErrors({});
+      setFeedbackMessage(
+        `Ticket ${created.ticketId} submitted to Administrator.`
+      );
+      await loadTickets(statusFilter, currentRole);
+    } catch (error) {
+      setTicketError(error.message || 'Could not submit support ticket.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // ============================================================
+  // EDIT TICKET HANDLERS (PUT /api/support-tickets/{id})
+  // ============================================================
+  const handleOpenEdit = (ticket) => {
+    setEditingTicket(ticket);
+    setEditFormData({
+      topic: ticket.topic,
+      priority: ticket.priority,
+      subject: ticket.subject,
+      details: ticket.details,
+    });
+    setEditErrors({});
+  };
+
+  const handleEditFieldChange = (field, value) => {
+    setEditFormData((prev) => ({ ...prev, [field]: value }));
+    if (editErrors[field]) {
+      setEditErrors((prev) => ({ ...prev, [field]: '' }));
+    }
+  };
+
+  const handleEditSubmit = async (e) => {
+    e.preventDefault();
+    if (!editingTicket) return;
+
+    const validationErrors = validateTicketForm(editFormData);
+    if (Object.keys(validationErrors).length > 0) {
+      setEditErrors(validationErrors);
+      return;
+    }
+
+    setIsSavingEdit(true);
+    setTicketError('');
+    try {
+      await updateSupportTicket(editingTicket.ticketId, {
+        topic: editFormData.topic,
+        priority: editFormData.priority,
+        subject: editFormData.subject.trim(),
+        details: editFormData.details.trim(),
+      });
+      setEditingTicket(null);
+      setFeedbackMessage(`Ticket ${editingTicket.ticketId} updated.`);
+      await loadTickets(statusFilter, currentRole);
+    } catch (error) {
+      setTicketError(error.message || 'Could not update ticket.');
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
+
+  // ============================================================
+  // ADMIN REVIEW, RESPOND & STATUS HANDLERS
+  // ============================================================
+  const handleOpenReview = (ticket) => {
+    setReviewingTicket(ticket);
+    setAdminResponseText(ticket.adminResponse || '');
+    setAdminNextStatus(ticket.status || 'IN_PROGRESS');
+  };
+
+  // Saves the Administrator's reply text and updated ticket status
+  const handleRespondSubmit = async (e) => {
+    e.preventDefault();
+    if (!reviewingTicket) return;
+
+    setIsSavingResponse(true);
+    setTicketError('');
+    setFeedbackMessage('');
+    try {
+      await respondToSupportTicket(reviewingTicket.ticketId, {
+        adminResponse: adminResponseText.trim(),
+        status: adminNextStatus,
+      });
+      setFeedbackMessage(
+        `Ticket ${reviewingTicket.ticketId} updated to ${formatStatusLabel(adminNextStatus)}.`
+      );
+      setReviewingTicket(null);
+      await loadTickets(statusFilter, currentRole);
+    } catch (error) {
+      setTicketError(error.message || 'Could not save admin response.');
+    } finally {
+      setIsSavingResponse(false);
+    }
+  };
+
+  // Quick Close / Reopen toggle button for Administrator
+  const handleStatusChange = async (ticket, nextStatus) => {
+    setTicketError('');
+    setFeedbackMessage('');
+    try {
+      await updateSupportTicketStatus(ticket.ticketId, nextStatus);
+      setFeedbackMessage(
+        `Ticket ${ticket.ticketId} marked as ${formatStatusLabel(nextStatus)}.`
+      );
+      await loadTickets(statusFilter, currentRole);
+    } catch (error) {
+      setTicketError(error.message || 'Could not update ticket status.');
+    }
+  };
+
+  // ============================================================
+  // DELETE TICKET HANDLER (DELETE /api/support-tickets/{id})
+  // ============================================================
+  const handleDeleteTicket = async (ticket) => {
+    const confirmed = window.confirm(
+      `Delete support ticket ${ticket.ticketId}? This action cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    setTicketError('');
+    setFeedbackMessage('');
+    try {
+      await deleteSupportTicket(ticket.ticketId);
+      setFeedbackMessage(`Ticket ${ticket.ticketId} deleted.`);
+      await loadTickets(statusFilter, currentRole);
+    } catch (error) {
+      setTicketError(error.message || 'Could not delete ticket.');
+    }
+  };
+
+  // ============================================================
+  // PAGE RENDER
+  // ============================================================
   return (
     <div className="w-full space-y-6">
-      {/* PAGE HEADER */}
+      {/* 1. PAGE HEADER */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-extrabold text-[#0f172a] mt-0.5">
             Help &amp; Support
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Guides, FAQs and support.
+            {isAdmin
+              ? 'Review, respond to, and resolve support tickets submitted across IntelliStock.'
+              : 'Submit and track your support tickets.'}
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => navigate('/requests')}
-          className="self-start sm:self-auto bg-[#2563eb] hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-xs font-semibold transition-colors shadow-sm cursor-pointer"
+        {/* "+ New ticket" button shown only to non-Admin roles */}
+        {!isAdmin && (
+          <button
+            type="button"
+            onClick={handleScrollToForm}
+            className="self-start sm:self-auto bg-[#2563eb] hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-xs font-semibold transition-colors shadow-sm cursor-pointer"
+          >
+            + New ticket
+          </button>
+        )}
+      </div>
+
+      {/* 2. SUCCESS FEEDBACK BANNER */}
+      {feedbackMessage && (
+        <div
+          role="status"
+          className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-700 flex items-center justify-between"
         >
-          Back to requests
-        </button>
-      </div>
-
-      {/* BLOCK 1: 3 QUICK-LINK CARDS */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between">
-          <div>
-            <div className="w-8 h-8 rounded-lg bg-slate-50 border border-gray-100 flex items-center justify-center text-slate-500 mb-4">
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                <circle cx="11" cy="11" r="7" />
-                <path strokeLinecap="round" d="M20 20l-3.5-3.5" />
-              </svg>
-            </div>
-            <h2 className="text-sm font-bold text-slate-900">Getting started</h2>
-            <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-              Learn how to submit and track your stock requests.
-            </p>
-          </div>
-
+          <span>{feedbackMessage}</span>
           <button
             type="button"
-            onClick={() => navigate('/requests')}
-            className="mt-5 inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer self-start"
+            onClick={() => setFeedbackMessage('')}
+            className="text-emerald-700 hover:underline font-semibold cursor-pointer"
           >
-            View requests <span aria-hidden="true">→</span>
+            Dismiss
           </button>
         </div>
+      )}
 
-        <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between">
-          <div>
-            <div className="w-8 h-8 rounded-lg bg-slate-50 border border-gray-100 flex items-center justify-center text-slate-500 mb-4">
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                <rect x="4" y="4" width="16" height="16" rx="2" />
-                <path strokeLinecap="round" d="M8 9h8M8 13h5" />
-              </svg>
-            </div>
-            <h2 className="text-sm font-bold text-slate-900">Guides &amp; workflows</h2>
-            <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-              Track request status, quantities and approval progress.
-            </p>
-          </div>
-
+      {/* 3. ERROR ALERT BANNER */}
+      {ticketError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800 flex items-center justify-between"
+        >
+          <span>{ticketError}</span>
           <button
             type="button"
-            onClick={handleUnderstandStatuses}
-            className="mt-5 inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer self-start"
+            onClick={() => loadTickets(statusFilter, currentRole)}
+            className="text-amber-900 hover:underline font-semibold cursor-pointer"
           >
-            Understand statuses <span aria-hidden="true">→</span>
+            Retry
           </button>
         </div>
+      )}
 
-        <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between">
-          <div>
-            <div className="w-8 h-8 rounded-lg bg-slate-50 border border-gray-100 flex items-center justify-center text-slate-500 mb-4">
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                <rect x="3" y="5" width="18" height="14" rx="2" />
-                <path strokeLinecap="round" strokeLinejoin="round" d="M3 7l9 6 9-6" />
-              </svg>
-            </div>
-            <h2 className="text-sm font-bold text-slate-900">Contact support</h2>
-            <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-              Submit a local support request for evaluation purposes.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setIsRequestModalOpen(true)}
-            className="mt-5 inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer self-start"
-          >
-            Create support request <span aria-hidden="true">→</span>
-          </button>
-        </div>
-      </div>
-
-      {/* BLOCK 2: LIVE SEARCH BAR */}
-      <div className="relative w-full">
-        <span className="pointer-events-none absolute inset-y-0 left-4 flex items-center text-slate-400">
-          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-            <circle cx="11" cy="11" r="7" />
-            <path strokeLinecap="round" d="M20 20l-3.5-3.5" />
-          </svg>
-        </span>
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search help articles..."
-          aria-label="Search help articles"
-          className="w-full bg-white border border-gray-200 rounded-xl pl-11 pr-10 py-3 text-xs text-slate-700 placeholder-slate-400 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-        />
-        {searchQuery && (
-          <button
-            type="button"
-            onClick={() => setSearchQuery('')}
-            aria-label="Clear search"
-            className="absolute inset-y-0 right-3.5 flex items-center text-xs text-slate-400 hover:text-slate-600 cursor-pointer"
-          >
-            Clear
-          </button>
-        )}
-      </div>
-
-      {/* BLOCK 3: FREQUENTLY ASKED QUESTIONS (6 EXPANDABLE ACCORDION ROWS) */}
-      <div
-        ref={faqSectionRef}
-        className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm"
-      >
-        <div className="mb-4">
-          <h2 className="text-base font-bold text-slate-900">
-            Frequently asked questions
-          </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Quick answers about the IntelliStock prototype
-          </p>
-        </div>
-
-        {filteredFaqs.length === 0 ? (
-          <div className="py-8 text-center border border-dashed border-gray-200 rounded-lg">
-            <p className="text-xs font-medium text-slate-500">
-              No help articles match &ldquo;{searchQuery}&rdquo;.
-            </p>
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="mt-2 text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
-            >
-              Reset search filter
-            </button>
-          </div>
-        ) : (
-          <div className="space-y-2.5">
-            {filteredFaqs.map((faq) => {
-              const isOpen = openFaqId === faq.id
-              return (
-                <div
-                  key={faq.id}
-                  className="border border-gray-200 rounded-lg overflow-hidden transition-colors"
-                >
-                  <button
-                    type="button"
-                    onClick={() => handleToggleFaq(faq.id)}
-                    aria-expanded={isOpen}
-                    className="w-full flex items-center justify-between px-4 py-3 text-left bg-white hover:bg-slate-50/80 transition-colors cursor-pointer"
-                  >
-                    <span className="flex items-center gap-2.5 text-xs font-semibold text-slate-800">
-                      <span className="text-slate-400 font-bold w-3 text-center">
-                        {isOpen ? '−' : '+'}
-                      </span>
-                      {faq.question}
-                    </span>
-                    <span className="text-[11px] text-slate-400">
-                      {isOpen ? 'Hide' : 'Read'}
-                    </span>
-                  </button>
-
-                  {isOpen && (
-                    <div className="px-4 pb-3.5 pt-1 pl-9 text-xs text-slate-600 bg-slate-50/50 border-t border-gray-100 leading-relaxed">
-                      {faq.answer}
-                    </div>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* BOTTOM 2-COLUMN GRID: BLOCK 4 (INLINE FORM) & BLOCK 5 (SYSTEM STATUS) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        {/* BLOCK 4: SUBMIT A SUPPORT REQUEST (INLINE FORM) */}
-        <div className="lg:col-span-6 bg-white p-6 rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between">
+      {/* 4. SUPPORT TICKETS TABLE (With Status Filter Dropdown) */}
+      <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
           <div>
             <h2 className="text-base font-bold text-slate-900">
-              Submit a support request
+              {isAdmin ? 'All support tickets' : 'My support tickets'}
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5 mb-5">
-              This form creates a local confirmation only
+            <p className="text-xs text-slate-400 mt-0.5">
+              {isAdmin
+                ? 'Manage, respond to, resolve, and close tickets from all user roles'
+                : 'Track your submitted requests and view Administrator replies'}
             </p>
-
-            <form onSubmit={handleInlineSubmit} className="space-y-4">
-              <div>
-                <label
-                  htmlFor="inline-topic"
-                  className="block text-xs font-semibold text-slate-700 mb-1.5"
-                >
-                  Topic
-                </label>
-                <select
-                  id="inline-topic"
-                  value={inlineForm.topic}
-                  onChange={(e) =>
-                    setInlineForm((prev) => ({ ...prev, topic: e.target.value }))
-                  }
-                  className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-lg text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
-                >
-                  {TOPIC_OPTIONS.map((topic) => (
-                    <option key={topic} value={topic}>
-                      {topic}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="inline-subject"
-                  className="block text-xs font-semibold text-slate-700 mb-1.5"
-                >
-                  Subject
-                </label>
-                <input
-                  id="inline-subject"
-                  type="text"
-                  required
-                  value={inlineForm.subject}
-                  onChange={(e) =>
-                    setInlineForm((prev) => ({ ...prev, subject: e.target.value }))
-                  }
-                  placeholder="Briefly describe the issue"
-                  className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-lg text-xs text-slate-700 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="inline-details"
-                  className="block text-xs font-semibold text-slate-700 mb-1.5"
-                >
-                  Details
-                </label>
-                <textarea
-                  id="inline-details"
-                  rows={4}
-                  required
-                  value={inlineForm.details}
-                  onChange={(e) =>
-                    setInlineForm((prev) => ({ ...prev, details: e.target.value }))
-                  }
-                  placeholder="What were you trying to do? What happened?"
-                  className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-lg text-xs text-slate-700 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="w-full bg-[#2563eb] hover:bg-blue-700 text-white py-2.5 px-4 rounded-lg text-xs font-semibold transition-colors shadow-sm cursor-pointer"
-              >
-                Submit request
-              </button>
-            </form>
           </div>
+
+          {/* Status Filter Dropdown */}
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            aria-label="Filter support tickets by status"
+            className="px-3.5 py-2 bg-white border border-gray-200 rounded-lg text-xs font-semibold text-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer self-start sm:self-auto"
+          >
+            {STATUS_FILTER_OPTIONS.map((option) => (
+              <option key={option} value={option}>
+                {option === 'ALL' ? 'All Statuses' : formatStatusLabel(option)}
+              </option>
+            ))}
+          </select>
         </div>
 
-        {/* BLOCK 5: SYSTEM STATUS CARD */}
-        <div className="lg:col-span-6 bg-white p-6 rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between">
-          <div>
-            <h2 className="text-base font-bold text-slate-900">System status</h2>
-            <p className="text-xs text-slate-400 mt-0.5 mb-5">
-              Current prototype service status
+        {/* Table Content: Loading / Empty / Data Rows */}
+        <div className="overflow-x-auto">
+          {isLoadingTickets ? (
+            <p className="text-xs text-slate-400 py-6 text-center">
+              Loading support tickets...
             </p>
+          ) : tickets.length === 0 ? (
+            <p className="text-xs text-slate-500 py-6 text-center border border-dashed border-gray-200 rounded-lg">
+              No support tickets found for this filter.
+            </p>
+          ) : (
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase tracking-wider border-y border-gray-100">
+                  <th className="py-3 px-4">Ticket ID</th>
+                  <th className="py-3 px-4">Subject</th>
+                  {isAdmin && <th className="py-3 px-4">Submitted By</th>}
+                  <th className="py-3 px-4">Priority</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="text-xs divide-y divide-gray-100">
+                {tickets.map((ticket) => {
+                  const isOpen = ticket.status === 'OPEN';
+                  const isClosed = ticket.status === 'CLOSED';
+                  return (
+                    <tr key={ticket.ticketId} className="hover:bg-slate-50/70">
+                      {/* Ticket ID Column */}
+                      <td className="py-3.5 px-4 font-semibold text-slate-700 whitespace-nowrap align-top">
+                        {ticket.ticketId}
+                      </td>
 
-            <div className="divide-y divide-gray-100">
-              {SYSTEM_STATUS_ITEMS.map((item) => (
-                <div
-                  key={item.id}
-                  className="py-4 first:pt-1 last:pb-1 flex items-center justify-between gap-4"
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 mt-0.5">
-                      {item.iconType === 'check' ? (
-                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2">
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                        </svg>
-                      ) : (
-                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2">
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
-                        </svg>
+                      {/* Subject, Topic & Admin Reply Column */}
+                      <td className="py-3.5 px-4 align-top">
+                        <p className="font-semibold text-slate-800">{ticket.subject}</p>
+                        <p className="text-[11px] text-slate-400">{ticket.topic}</p>
+                        {ticket.adminResponse && (
+                          <div className="mt-2 rounded-md border border-blue-100 bg-blue-50/60 px-3 py-2 text-xs text-slate-700">
+                            <span className="font-semibold text-blue-700">Admin : </span>
+                            {ticket.adminResponse}
+                          </div>
+                        )}
+                      </td>
+
+                      {/* Submitted By Column (Admin view only) */}
+                      {isAdmin && (
+                        <td className="py-3.5 px-4 text-slate-600 whitespace-nowrap align-top">
+                          {ticket.createdByRole}
+                        </td>
                       )}
-                    </div>
 
-                    <div>
-                      <p className="text-xs font-bold text-slate-800">{item.title}</p>
-                      <p className="text-xs text-slate-400 mt-0.5">{item.subtitle}</p>
-                    </div>
-                  </div>
+                      {/* Priority Badge Column */}
+                      <td className="py-3.5 px-4 whitespace-nowrap align-top">
+                        <span
+                          className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold ${getPriorityStyle(
+                            ticket.priority
+                          )}`}
+                        >
+                          {ticket.priority}
+                        </span>
+                      </td>
 
-                  <span
-                    className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold shrink-0 ${item.badgeStyle}`}
-                  >
-                    {item.badge}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
+                      {/* Status Badge Column */}
+                      <td className="py-3.5 px-4 whitespace-nowrap align-top">
+                        <span
+                          className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold ${
+                            STATUS_BADGE_STYLES[ticket.status] || STATUS_BADGE_STYLES.OPEN
+                          }`}
+                        >
+                          {formatStatusLabel(ticket.status)}
+                        </span>
+                      </td>
+
+                      {/* Role-Based Actions Column */}
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-2 align-top">
+                        {isAdmin ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenReview(ticket)}
+                              className="text-blue-600 hover:underline font-semibold cursor-pointer"
+                            >
+                              Review / Respond
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleStatusChange(ticket, isClosed ? 'OPEN' : 'CLOSED')
+                              }
+                              className="text-slate-600 hover:underline font-semibold cursor-pointer"
+                            >
+                              {isClosed ? 'Reopen' : 'Close'}
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            {/* Non-Admins can only Edit/Delete while ticket status is OPEN */}
+                            {isOpen && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEdit(ticket)}
+                                className="text-blue-600 hover:underline font-semibold cursor-pointer"
+                              >
+                                Edit
+                              </button>
+                            )}
+                            {isOpen && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteTicket(ticket)}
+                                className="text-red-600 hover:underline font-semibold cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                            )}
+                            {!isOpen && (
+                              <span className="text-[11px] text-slate-400">Locked</span>
+                            )}
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
         </div>
       </div>
 
-      {/* BLOCK 6: SUBMIT A SUPPORT REQUEST MODAL */}
-      {isRequestModalOpen && (
+      {/* 5. CREATE TICKET FORM SECTION (Non-Admin Roles Only) */}
+      {!isAdmin && (
+        <div
+          ref={formSectionRef}
+          className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm"
+        >
+          <h2 className="text-base font-bold text-slate-900">
+            Submit a support ticket
+          </h2>
+          <p className="text-xs text-slate-400 mt-0.5 mb-5">
+            All tickets are sent directly to the Administrator for review and resolution
+          </p>
+
+          <SupportTicketForm
+            formData={formData}
+            onChange={handleCreateFieldChange}
+            onSubmit={handleCreateSubmit}
+            errors={formErrors}
+            isSubmitting={isSubmitting}
+            submitLabel="Submit ticket"
+            idPrefix="create"
+          />
+        </div>
+      )}
+
+      {/* 6. EDIT TICKET MODAL (Non-Admin Roles, OPEN Tickets Only) */}
+      {editingTicket && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="support-modal-title"
+          aria-labelledby="edit-ticket-modal-title"
         >
-          <div className="bg-white w-full max-w-md rounded-2xl border border-gray-200 shadow-xl p-6 sm:p-7">
+          <div className="bg-white w-full max-w-lg rounded-2xl border border-gray-200 shadow-xl p-6 sm:p-7">
             <h2
-              id="support-modal-title"
+              id="edit-ticket-modal-title"
               className="text-lg font-extrabold text-slate-900"
             >
-              Submit a support request
+              Edit ticket {editingTicket.ticketId}
             </h2>
             <p className="text-xs text-slate-400 mt-1 mb-5">
-              Tell us what you were trying to do and what happened.
+              Changes are allowed while the ticket is open.
             </p>
 
-            <form onSubmit={handleModalSubmit} className="space-y-4">
+            <SupportTicketForm
+              formData={editFormData}
+              onChange={handleEditFieldChange}
+              onSubmit={handleEditSubmit}
+              onCancel={() => setEditingTicket(null)}
+              errors={editErrors}
+              isSubmitting={isSavingEdit}
+              submitLabel="Save changes"
+              idPrefix="edit"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* 7. ADMIN REVIEW & RESPOND MODAL (Administrator Only) */}
+      {reviewingTicket && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="review-ticket-modal-title"
+        >
+          <div className="bg-white w-full max-w-lg rounded-2xl border border-gray-200 shadow-xl p-6 sm:p-7">
+            <h2
+              id="review-ticket-modal-title"
+              className="text-lg font-extrabold text-slate-900"
+            >
+              Review ticket {reviewingTicket.ticketId}
+            </h2>
+            <p className="text-xs text-slate-400 mt-1 mb-4">
+              Submitted by <span className="font-semibold text-slate-600">{reviewingTicket.createdByRole}</span>
+            </p>
+
+            {/* Read-only preview of the user's ticket */}
+            <div className="mb-4 rounded-lg border border-gray-100 bg-slate-50 p-3.5 text-xs space-y-1">
+              <p className="font-bold text-slate-800">{reviewingTicket.subject}</p>
+              <p className="text-slate-600 leading-relaxed">{reviewingTicket.details}</p>
+            </div>
+
+            {/* Admin status dropdown & reply form */}
+            <form onSubmit={handleRespondSubmit} className="space-y-4">
               <div>
                 <label
-                  htmlFor="modal-topic"
+                  htmlFor="admin-status"
                   className="block text-xs font-semibold text-slate-700 mb-1.5"
                 >
-                  Topic
+                  Status
                 </label>
                 <select
-                  id="modal-topic"
-                  value={modalForm.topic}
-                  onChange={(e) =>
-                    setModalForm((prev) => ({ ...prev, topic: e.target.value }))
-                  }
+                  id="admin-status"
+                  value={adminNextStatus}
+                  onChange={(e) => setAdminNextStatus(e.target.value)}
                   className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-lg text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
                 >
-                  {TOPIC_OPTIONS.map((topic) => (
-                    <option key={topic} value={topic}>
-                      {topic}
+                  {STATUS_OPTIONS.map((status) => (
+                    <option key={status} value={status}>
+                      {formatStatusLabel(status)}
                     </option>
                   ))}
                 </select>
@@ -500,99 +792,42 @@ export default function HelpSupportPage() {
 
               <div>
                 <label
-                  htmlFor="modal-subject"
+                  htmlFor="admin-response"
                   className="block text-xs font-semibold text-slate-700 mb-1.5"
                 >
-                  Subject
-                </label>
-                <input
-                  id="modal-subject"
-                  type="text"
-                  required
-                  value={modalForm.subject}
-                  onChange={(e) =>
-                    setModalForm((prev) => ({ ...prev, subject: e.target.value }))
-                  }
-                  placeholder="Briefly describe the issue"
-                  className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-lg text-xs text-slate-700 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="modal-details"
-                  className="block text-xs font-semibold text-slate-700 mb-1.5"
-                >
-                  Details
+                  Administrator response
                 </label>
                 <textarea
-                  id="modal-details"
+                  id="admin-response"
                   rows={4}
-                  required
-                  value={modalForm.details}
-                  onChange={(e) =>
-                    setModalForm((prev) => ({ ...prev, details: e.target.value }))
-                  }
-                  placeholder="What were you trying to do? What happened?"
+                  value={adminResponseText}
+                  onChange={(e) => setAdminResponseText(e.target.value)}
+                  placeholder="Write your response or resolution notes..."
                   className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-lg text-xs text-slate-700 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-3 pt-2">
+              <div className="flex items-center justify-end gap-3 pt-1">
                 <button
                   type="button"
-                  onClick={() => setIsRequestModalOpen(false)}
-                  className="px-4 py-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+                  onClick={() => setReviewingTicket(null)}
+                  disabled={isSavingResponse}
+                  className="px-4 py-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer disabled:opacity-60"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-[#2563eb] hover:bg-blue-700 text-xs font-semibold text-white transition-colors shadow-sm cursor-pointer"
+                  disabled={isSavingResponse}
+                  className="bg-[#2563eb] hover:bg-blue-700 text-white py-2.5 px-5 rounded-lg text-xs font-semibold transition-colors shadow-sm cursor-pointer disabled:opacity-60"
                 >
-                  Submit request
+                  {isSavingResponse ? 'Saving...' : 'Save response'}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
-
-      {/* BLOCK 7: SUPPORT REQUEST SUBMITTED CONFIRMATION MODAL */}
-      {isSubmittedModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="submitted-modal-title"
-        >
-          <div className="bg-white w-full max-w-md rounded-2xl border border-gray-200 shadow-xl p-6 sm:p-7">
-            <div className="w-8 h-8 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mb-4">
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-              </svg>
-            </div>
-
-            <h2
-              id="submitted-modal-title"
-              className="text-lg font-extrabold text-slate-900"
-            >
-              Support request submitted
-            </h2>
-            <p className="text-xs text-slate-400 mt-1.5 mb-6 leading-relaxed">
-              Support request recorded locally. No email or ticketing service is connected.
-            </p>
-
-            <button
-              type="button"
-              onClick={() => setIsSubmittedModalOpen(false)}
-              className="px-4 py-2 rounded-lg bg-[#2563eb] hover:bg-blue-700 text-xs font-semibold text-white transition-colors shadow-sm cursor-pointer"
-            >
-              Back to Help &amp; Support
-            </button>
-          </div>
-        </div>
-      )}
     </div>
-  )
+  );
 }
