@@ -17,6 +17,8 @@ export const NAV_GROUPS = [
     label: 'Insights & control',
     items: [
       { path: '/analytics', title: 'Analytics', icon: '◔' },
+      { path: '/supplier-reliability', title: 'Supplier Reliability', icon: '◈' },
+      { path: '/reports', title: 'Reports Center', icon: '▤' },
       { path: '/what-if', title: 'What-If Simulator', icon: '⚙' },
       { path: '/administration', title: 'Administration', icon: '♛' },
     ],
@@ -29,4 +31,4 @@ export const NAV_GROUPS = [
       { path: '/help', title: 'Help & Support', icon: '?' },
     ],
   },
-]
+];

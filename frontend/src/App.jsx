@@ -1,7 +1,6 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 
-import { RoleProvider } from './context/RoleContext';
-import { useAuth } from './context/AuthContext';
+import { RoleProvider, useRole } from './context/RoleContext';
 import { landingFor } from './config/roles';
 
 import Layout from './components/Layout';
@@ -9,6 +8,7 @@ import ProtectedRoute from './components/ProtectedRoute';
 import RoleGuard from './components/RoleGuard';
 
 import Login from './pages/auth/Login';
+import Register from './pages/auth/Register';
 import DashboardPage from './pages/DashboardPage';
 import DemandForecasting from './pages/DemandForecasting';
 import InventoryPage from './pages/InventoryPage';
@@ -17,13 +17,13 @@ import StockMovementsPage from './pages/StockMovementsPage';
 import ImportCenter from './pages/ImportCenter';
 import AnalyticsPage from './pages/AnalyticsPage';
 import SupplierSelection from './pages/SupplierSelection';
+import HelpSupportPage from './pages/HelpSupportPage';
 import Placeholder from './pages/Placeholder';
 
 import { NAV_GROUPS } from './config/navigation';
 import { ForecastProvider } from './context/ForecastContext';
 
 // Exclude pages that already have dedicated routes.
-// This prevents duplicate routes and unwanted placeholders.
 const otherPages = NAV_GROUPS.flatMap((group) => group.items).filter(
   (item) =>
     item.path !== '/dashboard' &&
@@ -34,13 +34,18 @@ const otherPages = NAV_GROUPS.flatMap((group) => group.items).filter(
     item.path !== '/stock-movements' &&
     item.path !== '/analytics' &&
     item.path !== '/suppliers' &&
-    item.path !== '/supplier-portal'
+    item.path !== '/supplier-portal' &&
+    item.path !== '/help'
 );
 
 function HomeRedirect() {
-  const { currentUser } = useAuth();
+  const { currentRole } = useRole();
 
-  return <Navigate to={landingFor(currentUser.role)} replace />;
+  if (!currentRole) {
+    return <Navigate to="/login" replace />;
+  }
+
+  return <Navigate to={landingFor(currentRole)} replace />;
 }
 
 export default function App() {
@@ -49,8 +54,9 @@ export default function App() {
       <ForecastProvider>
         <Router>
           <Routes>
-            {/* Login */}
+            {/* Authentication routes */}
             <Route path="/login" element={<Login />} />
+            <Route path="/register" element={<Register />} />
 
             {/* Protected application routes */}
             <Route element={<ProtectedRoute />}>
@@ -110,6 +116,12 @@ export default function App() {
                   <Route
                     path="/supplier-portal"
                     element={<SupplierSelection />}
+                  />
+
+                  {/* Help & Support */}
+                  <Route
+                    path="/help"
+                    element={<HelpSupportPage />}
                   />
 
                   {/* Other navigation pages */}

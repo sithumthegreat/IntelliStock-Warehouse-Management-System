@@ -25,3 +25,5 @@ replay_pid*
 .venv/
 .env
 **/.env
+# Local Keycloak server installation
+infrastructure/keycloak/keycloak-26.8.2/
