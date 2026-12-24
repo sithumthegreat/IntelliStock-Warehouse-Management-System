@@ -7,6 +7,7 @@ import com.intellistock.backend.simulation.service.WhatIfScenarioService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -14,6 +15,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/scenarios")
 @RequiredArgsConstructor
+@PreAuthorize("hasAnyAuthority('ROLE_WAREHOUSE_MANAGER', 'ROLE_ADMINISTRATOR')")
 public class WhatIfScenarioController {
 
     private final WhatIfScenarioService scenarioService;
