@@ -1,32 +1,40 @@
+
 import { createContext, useCallback, useContext, useState } from 'react'
 import usePersistentState from '../hooks/usePersistentState'
-import { runForecastFromDatabase } from '../services/forecastApi'
+import { generateForecast } from '../services/ForecastGenerationApi'
+import { useAuth } from './AuthContext'
 
 const ForecastContext = createContext(null)
 
 export function ForecastProvider({ children }) {
-  // The latest result is saved in the browser, so it is still there after a refresh
   const [result, setResult] = usePersistentState('is_forecast_result', null)
-  const [status, setStatus] = useState('idle') // idle | running | error
+  const [status, setStatus] = useState('idle')
   const [error, setError] = useState('')
+  const { getAccessToken } = useAuth()
 
-  const run = useCallback(
-    async (months = 3) => {
-      setStatus('running')
-      setError('')
-      try {
-        setResult(await runForecastFromDatabase(months))
-        setStatus('idle')
-      } catch (problem) {
-        setError(problem.message)
-        setStatus('error')
-      }
-    },
-    [setResult],
+  const run = useCallback(async (months = 3) => {
+    setStatus('running')
+    setError('')
+
+    try {
+      const forecastResult = await generateForecast(months, getAccessToken)
+
+      setResult(forecastResult)
+      setStatus('idle')
+
+      return forecastResult
+    } catch (problem) {
+      setError(problem.message || 'Forecast generation failed.')
+      setStatus('error')
+      throw problem
+    }
+  }, [getAccessToken, setResult])
+
+  return (
+    <ForecastContext.Provider value={{ result, status, error, run }}>
+      {children}
+    </ForecastContext.Provider>
   )
-
-  return <ForecastContext.Provider value={{ result, status, error, run }}>{children}</ForecastContext.Provider>
 }
 
-// eslint-disable-next-line react-refresh/only-export-components
 export const useForecast = () => useContext(ForecastContext)

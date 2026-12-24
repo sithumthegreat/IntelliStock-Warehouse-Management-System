@@ -27,6 +27,9 @@ async function requestJson(url, options = {}, activeRole = null, userEmail = nul
   }
 
   const res = await fetch(url, { ...options, headers })
+  if (res.status === 204) {
+    return null
+  }
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
     throw new Error(data.message || `Request failed (${res.status})`)
@@ -78,6 +81,22 @@ export function confirmStockReceipt(requestId, activeRole) {
   return requestJson(
     `${API_BASE}/inventory/requests/${requestId}/receive`,
     { method: 'PATCH' },
+    activeRole
+  )
+}
+
+export function updateStockRequest(requestId, payload, activeRole) {
+  return requestJson(
+    `${API_BASE}/inventory/requests/${requestId}`,
+    { method: 'PUT', body: JSON.stringify(payload) },
+    activeRole
+  )
+}
+
+export function deleteStockRequest(requestId, activeRole) {
+  return requestJson(
+    `${API_BASE}/inventory/requests/${requestId}`,
+    { method: 'DELETE' },
     activeRole
   )
 }

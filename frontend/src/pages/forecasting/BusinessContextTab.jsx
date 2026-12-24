@@ -85,7 +85,7 @@ export default function BusinessContextTab({
     setError('')
   }
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault()
 
     if (
@@ -110,17 +110,23 @@ export default function BusinessContextTab({
       return
     }
 
-    onAdd({
-      name: form.name.trim(),
-      type: form.type,
-      startDate: form.startDate,
-      endDate: form.endDate,
-      impact,
-      productId: form.productId,
-      description: form.description.trim(),
-    })
+    setError('')
 
-    closeForm()
+    try {
+      await onAdd({
+        name: form.name.trim(),
+        type: form.type,
+        startDate: form.startDate,
+        endDate: form.endDate,
+        impact,
+        productId: form.productId,
+        description: form.description.trim(),
+      })
+
+      closeForm()
+    } catch (error) {
+      setError(error.message || 'Failed to save the business event.')
+    }
   }
 
   const counts = useMemo(() => {

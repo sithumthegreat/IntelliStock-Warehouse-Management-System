@@ -5,11 +5,13 @@ import {
   approveStockRequest,
   confirmStockReceipt,
   createStockRequest,
+  deleteStockRequest,
   dispatchStockRequest,
   fetchStockRequests,
   rejectStockRequest,
+  updateStockRequest,
 } from '../api/incomingRequestApi'
-import { fetchInventoryProducts } from '../api/stockMovementApi'
+import { fetchInventoryProducts } from '../api/StockMovementApi'
 
 export default function IncomingRequestsPage() {
   const { currentRole } = useRole()
@@ -37,8 +39,11 @@ export default function IncomingRequestsPage() {
   const [detailRequest, setDetailRequest] = useState(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [modalError, setModalError] = useState('')
+  const [editingRequestId, setEditingRequestId] = useState(null)
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [isDeleting, setIsDeleting] = useState(false)
 
-  // Create Request Form (Requesting Entity)
+  // Create / Edit Request Form (Requesting Entity)
   const [newReqForm, setNewReqForm] = useState({
     requiredDate: '',
     purpose: '',
@@ -137,8 +142,15 @@ export default function IncomingRequestsPage() {
     return `Viewing live stock request status in read-only mode (${currentRole}).`
   }
 
+  function closeCreateModal() {
+    setShowCreateModal(false)
+    setEditingRequestId(null)
+    setModalError('')
+  }
+
   function openNewRequestModal(prefillItems = null, prefillPurpose = '') {
     setModalError('')
+    setEditingRequestId(null)
     const defaultSku = products[0]?.sku || ''
     setNewReqForm({
       requiredDate: '',
@@ -147,6 +159,20 @@ export default function IncomingRequestsPage() {
         prefillItems && prefillItems.length > 0
           ? prefillItems
           : [{ sku: defaultSku, requestedQuantity: 10 }],
+    })
+    setShowCreateModal(true)
+  }
+
+  function openEditModal(req) {
+    setModalError('')
+    setEditingRequestId(req.requestId)
+    setNewReqForm({
+      requiredDate: req.requiredDate || '',
+      purpose: req.purpose || '',
+      items: req.items.map((item) => ({
+        sku: item.sku,
+        requestedQuantity: item.requestedQuantity,
+      })),
     })
     setShowCreateModal(true)
   }
@@ -193,23 +219,60 @@ export default function IncomingRequestsPage() {
         throw new Error('Add at least one valid product and quantity.')
       }
 
-      const created = await createStockRequest(
-        {
-          requiredDate: newReqForm.requiredDate || null,
-          purpose: newReqForm.purpose,
-          items: cleanedItems,
-        },
-        currentRole,
-        currentUser?.email
-      )
+      const skus = cleanedItems.map((i) => i.sku)
+      if (new Set(skus).size !== skus.length) {
+        throw new Error('Duplicate product detected. Combine quantities onto a single line.')
+      }
 
-      setRequests((prev) => [created, ...prev])
-      setShowCreateModal(false)
-      setBannerMessage(`Request ${created.requestId} submitted to Warehouse Manager queue.`)
+      const payload = {
+        requiredDate: newReqForm.requiredDate || null,
+        purpose: newReqForm.purpose,
+        items: cleanedItems,
+      }
+
+      if (editingRequestId) {
+        const updated = await updateStockRequest(
+          editingRequestId,
+          payload,
+          currentRole
+        )
+        setRequests((prev) =>
+          prev.map((r) => (r.requestId === updated.requestId ? updated : r))
+        )
+        closeCreateModal()
+        setBannerMessage(`Updated pending request ${updated.requestId}.`)
+      } else {
+        const created = await createStockRequest(
+          payload,
+          currentRole,
+          currentUser?.email
+        )
+        setRequests((prev) => [created, ...prev])
+        closeCreateModal()
+        setBannerMessage(`Request ${created.requestId} submitted to Warehouse Manager queue.`)
+      }
     } catch (err) {
       setModalError(err.message)
     } finally {
       setIsSubmitting(false)
+    }
+  }
+
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return
+    setPageError('')
+    setBannerMessage('')
+    setIsDeleting(true)
+    try {
+      await deleteStockRequest(deleteTarget.requestId, currentRole)
+      setRequests((prev) => prev.filter((r) => r.requestId !== deleteTarget.requestId))
+      setBannerMessage(`Deleted pending request ${deleteTarget.requestId}.`)
+      setDeleteTarget(null)
+    } catch (err) {
+      setPageError(err.message)
+      setDeleteTarget(null)
+    } finally {
+      setIsDeleting(false)
     }
   }
 
@@ -532,6 +595,23 @@ export default function IncomingRequestsPage() {
                             )}
 
                           {/* REQUESTING ENTITY ACTIONS */}
+                          {isRequester && req.status === 'PENDING' && (
+                            <>
+                              <button
+                                onClick={() => openEditModal(req)}
+                                className="rounded-[8px] border border-line bg-white px-3 py-1.5 text-[12px] font-semibold text-[#1e293b] hover:bg-[#f8fafc]"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                onClick={() => setDeleteTarget(req)}
+                                className="rounded-[8px] border border-[#fecaca] bg-[#fef2f2] px-3 py-1.5 text-[12px] font-semibold text-[#dc2626] hover:bg-[#fee2e2]"
+                              >
+                                Delete
+                              </button>
+                            </>
+                          )}
+
                           {isRequester && req.status === 'DISPATCHED' && (
                             <button
                               onClick={() => handleConfirmReceipt(req)}
@@ -571,14 +651,20 @@ export default function IncomingRequestsPage() {
         </div>
       </div>
 
-      {/* MODAL 1: REQUESTING ENTITY — CREATE NEW STOCK REQUEST */}
+      {/* MODAL 1: REQUESTING ENTITY — CREATE / EDIT STOCK REQUEST */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div className="w-full max-w-xl rounded-2xl border border-line bg-white p-6 shadow-xl">
             <div className="mb-4 flex items-center justify-between border-b border-[#f1f5f9] pb-3">
-              <h3 className="text-[17px] font-bold text-[#0f172a]">New Stock Request</h3>
+              <h3 className="text-[17px] font-bold text-[#0f172a]">
+                {editingRequestId
+                  ? `Edit Pending Request — ${editingRequestId}`
+                  : 'New Stock Request'}
+              </h3>
               <button
-                onClick={() => setShowCreateModal(false)}
+                type="button"
+                disabled={isSubmitting}
+                onClick={closeCreateModal}
                 className="text-sm font-bold text-[#64748b]"
               >
                 ✕
@@ -662,6 +748,7 @@ export default function IncomingRequestsPage() {
                       <input
                         type="number"
                         min="1"
+                        step="1"
                         required
                         value={item.requestedQuantity}
                         onChange={(e) => {
@@ -694,7 +781,8 @@ export default function IncomingRequestsPage() {
               <div className="flex justify-end gap-3 border-t border-[#f1f5f9] pt-4">
                 <button
                   type="button"
-                  onClick={() => setShowCreateModal(false)}
+                  disabled={isSubmitting}
+                  onClick={closeCreateModal}
                   className="rounded-[9px] border border-line px-4 py-2 text-[12.5px] font-semibold"
                 >
                   Cancel
@@ -704,7 +792,13 @@ export default function IncomingRequestsPage() {
                   disabled={isSubmitting}
                   className="rounded-[9px] bg-brand px-5 py-2 text-[12.5px] font-semibold text-white"
                 >
-                  {isSubmitting ? 'Submitting...' : 'Submit Request'}
+                  {isSubmitting
+                    ? editingRequestId
+                      ? 'Saving...'
+                      : 'Submitting...'
+                    : editingRequestId
+                      ? 'Save Changes'
+                      : 'Submit Request'}
                 </button>
               </div>
             </form>
@@ -899,6 +993,14 @@ export default function IncomingRequestsPage() {
                   </div>
                 ))}
               </div>
+
+              {detailRequest.status !== 'PENDING' && (
+                <div className="rounded-lg border border-line bg-[#f8fafc] p-3 text-[11.5px] text-[#64748b]">
+                  Editing and deletion are locked because this request has status{' '}
+                  <strong>{detailRequest.status.replace('_', ' ')}</strong> (audit trail
+                  protection).
+                </div>
+              )}
             </div>
 
             <div className="mt-5 flex justify-end">
@@ -907,6 +1009,40 @@ export default function IncomingRequestsPage() {
                 className="rounded-[9px] border border-line px-4 py-2 text-[12.5px] font-semibold"
               >
                 Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 4: REQUESTING ENTITY — CONFIRM DELETE PENDING REQUEST */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-line bg-white p-6 shadow-xl">
+            <h3 className="text-[17px] font-bold text-[#0f172a]">
+              Delete Pending Request?
+            </h3>
+            <p className="mt-2 text-[13px] text-[#475569]">
+              This will permanently withdraw <strong>{deleteTarget.requestId}</strong> and remove
+              its {deleteTarget.items.length} line item(s) from the Warehouse Manager queue. No
+              stock has been reserved or dispatched yet.
+            </p>
+            <div className="mt-5 flex justify-end gap-2.5 border-t border-[#f1f5f9] pt-4">
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-[9px] border border-line px-4 py-2 text-[12.5px] font-semibold text-[#1e293b]"
+              >
+                Keep Request
+              </button>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={handleConfirmDelete}
+                className="rounded-[9px] bg-[#dc2626] px-4 py-2 text-[12.5px] font-semibold text-white hover:opacity-95 disabled:opacity-60"
+              >
+                {isDeleting ? 'Deleting...' : 'Confirm Delete'}
               </button>
             </div>
           </div>
