@@ -16,6 +16,7 @@ import IncomingRequestsPage from './pages/IncomingRequestsPage';
 import StockMovementsPage from './pages/StockMovementsPage';
 import ImportCenter from './pages/ImportCenter';
 import AnalyticsPage from './pages/AnalyticsPage';
+import WhatIfSimulator from './pages/WhatIfSimulator';
 import SupplierSelection from './pages/SupplierSelection';
 import HelpSupportPage from './pages/HelpSupportPage';
 import Placeholder from './pages/Placeholder';
@@ -33,6 +34,7 @@ const otherPages = NAV_GROUPS.flatMap((group) => group.items).filter(
     item.path !== '/import' &&
     item.path !== '/stock-movements' &&
     item.path !== '/analytics' &&
+    item.path !== '/what-if' &&
     item.path !== '/suppliers' &&
     item.path !== '/supplier-portal' &&
     item.path !== '/help'
@@ -104,6 +106,12 @@ export default function App() {
                   <Route
                     path="/analytics"
                     element={<AnalyticsPage />}
+                  />
+
+                  {/* What-If Simulator */}
+                  <Route
+                    path="/what-if"
+                    element={<WhatIfSimulator />}
                   />
 
                   {/* Supplier Selection and Procurement */}
