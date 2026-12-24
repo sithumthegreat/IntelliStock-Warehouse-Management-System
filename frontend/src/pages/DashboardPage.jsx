@@ -373,9 +373,16 @@ export default function DashboardPage() {
     // Keep the bold KPI count aligned with lowStockCount + outOfStockCount
     const totalNeedsReview = Math.max(rawAttention.length, lowStockCount + outOfStockCount);
 
+    // Count distinct products (avoids double-counting SKUs across multiple warehouses)
+    const distinctProductCount = new Set(
+      products
+        .map((p) => p.productId || p.sku || p.inventoryId)
+        .filter(Boolean)
+    ).size;
+
     const totalSkus = Math.max(
       Number(analytics?.totalProductCount) || 0,
-      products.length,
+      distinctProductCount,
       lowStockCount + outOfStockCount
     );
     const healthyCount = Math.max(0, totalSkus - lowStockCount - outOfStockCount);
