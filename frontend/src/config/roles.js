@@ -66,6 +66,7 @@ export const ROLE_PAGES = {
   ],
 
   'Requesting Entity': [
+    '/dashboard',
     '/requests',
     '/notifications',
     '/profile',
@@ -73,6 +74,7 @@ export const ROLE_PAGES = {
   ],
 
   Supplier: [
+    '/dashboard',
     '/supplier-portal',
     '/notifications',
     '/profile',
