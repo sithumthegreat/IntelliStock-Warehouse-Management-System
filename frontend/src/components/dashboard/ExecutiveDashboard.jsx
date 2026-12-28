@@ -144,6 +144,7 @@ export default function ExecutiveDashboard({
   stats,
   openPOs,
   pendingRequests,
+  isAdmin = false,
 }) {
   const navigate = useNavigate();
   const [dateRange, setDateRange] = useState('All');
@@ -338,13 +339,15 @@ export default function ExecutiveDashboard({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => navigate('/inventory')}
-            className="w-full py-2.5 px-4 rounded-lg border border-gray-200 hover:bg-gray-50 text-xs font-semibold text-blue-600 transition-colors cursor-pointer"
-          >
-            View all inventory
-          </button>
+          {!isAdmin && (
+            <button
+              type="button"
+              onClick={() => navigate('/inventory')}
+              className="w-full py-2.5 px-4 rounded-lg border border-gray-200 hover:bg-gray-50 text-xs font-semibold text-blue-600 transition-colors cursor-pointer"
+            >
+              View all inventory
+            </button>
+          )}
         </div>
       </div>
 
@@ -359,14 +362,16 @@ export default function ExecutiveDashboard({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => navigate('/inventory')}
-            className="self-start sm:self-auto px-4 py-2 rounded-lg border border-gray-200 hover:bg-gray-50 text-xs font-semibold text-blue-600 transition-colors cursor-pointer"
-          >
-            Review {stats.totalNeedsReview}{' '}
-            {stats.totalNeedsReview === 1 ? 'product' : 'products'}
-          </button>
+          {!isAdmin && (
+            <button
+              type="button"
+              onClick={() => navigate('/inventory')}
+              className="self-start sm:self-auto px-4 py-2 rounded-lg border border-gray-200 hover:bg-gray-50 text-xs font-semibold text-blue-600 transition-colors cursor-pointer"
+            >
+              Review {stats.totalNeedsReview}{' '}
+              {stats.totalNeedsReview === 1 ? 'product' : 'products'}
+            </button>
+          )}
         </div>
 
         <div className="px-6 pb-6 overflow-x-auto">
@@ -434,8 +439,10 @@ export default function ExecutiveDashboard({
                     {openPOs.map((po) => (
                       <tr
                         key={po.id}
-                        onClick={() => navigate('/suppliers')}
-                        className="hover:bg-slate-50/70 transition-colors cursor-pointer"
+                        onClick={!isAdmin ? () => navigate('/suppliers') : undefined}
+                        className={`hover:bg-slate-50/70 transition-colors ${
+                          !isAdmin ? 'cursor-pointer' : ''
+                        }`}
                       >
                         <td className="py-3.5 px-4 font-semibold text-slate-700">{po.id}</td>
                         <td className="py-3.5 px-4 text-slate-600">{po.supplier}</td>
@@ -451,13 +458,15 @@ export default function ExecutiveDashboard({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => navigate('/suppliers')}
-            className="w-full mt-5 py-2.5 px-4 rounded-lg border border-gray-200 hover:bg-gray-50 text-xs font-semibold text-blue-600 transition-colors cursor-pointer"
-          >
-            View purchase orders
-          </button>
+          {!isAdmin && (
+            <button
+              type="button"
+              onClick={() => navigate('/suppliers')}
+              className="w-full mt-5 py-2.5 px-4 rounded-lg border border-gray-200 hover:bg-gray-50 text-xs font-semibold text-blue-600 transition-colors cursor-pointer"
+            >
+              View purchase orders
+            </button>
+          )}
         </div>
 
         <div className="lg:col-span-5 bg-white p-6 rounded-xl border border-gray-200 flex flex-col justify-between">
@@ -481,13 +490,15 @@ export default function ExecutiveDashboard({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => navigate('/requests')}
-            className="w-full mt-5 py-2.5 px-4 rounded-lg border border-gray-200 hover:bg-gray-50 text-xs font-semibold text-blue-600 transition-colors cursor-pointer"
-          >
-            View requests
-          </button>
+          {!isAdmin && (
+            <button
+              type="button"
+              onClick={() => navigate('/requests')}
+              className="w-full mt-5 py-2.5 px-4 rounded-lg border border-gray-200 hover:bg-gray-50 text-xs font-semibold text-blue-600 transition-colors cursor-pointer"
+            >
+              View requests
+            </button>
+          )}
         </div>
       </div>
     </div>

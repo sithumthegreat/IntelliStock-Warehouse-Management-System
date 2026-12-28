@@ -237,6 +237,7 @@ export default function DashboardPage() {
         stats={stats}
         openPOs={openPOs}
         pendingRequests={pendingRequests}
+        isAdmin={role === 'ADMIN'}
       />
     );
   }
