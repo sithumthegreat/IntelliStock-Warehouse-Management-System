@@ -1,3 +1,4 @@
+import keycloak, { initializeKeycloak } from '../auth/keycloak'
 import { ROLES } from '../context/RoleContext'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api'
@@ -18,13 +19,34 @@ function normalizeRoleHeader(activeRole) {
   }
 }
 
+async function buildAuthHeaders(extraHeaders = {}) {
+  try {
+    await initializeKeycloak()
+  } catch {
+    // Ignore if already handled by AuthContext.
+  }
+
+  if (keycloak.authenticated) {
+    try {
+      await keycloak.updateToken(30)
+    } catch {
+      // Fall back to existing token if refresh fails.
+    }
+  }
+
+  return {
+    ...(keycloak.token ? { Authorization: `Bearer ${keycloak.token}` } : {}),
+    ...extraHeaders,
+  }
+}
+
 async function requestJson(url, options = {}, activeRole = null, userEmail = null) {
-  const headers = {
+  const headers = await buildAuthHeaders({
     'Content-Type': 'application/json',
     ...(activeRole ? { 'X-Simulated-Role': normalizeRoleHeader(activeRole) } : {}),
     ...(userEmail ? { 'X-Simulated-User-Email': userEmail } : {}),
     ...options.headers,
-  }
+  })
 
   const res = await fetch(url, { ...options, headers })
   if (res.status === 204) {
