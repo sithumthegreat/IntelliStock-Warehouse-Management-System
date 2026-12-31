@@ -2,13 +2,15 @@ import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import StatusDonutChart from './StatusDonutChart';
 
+//It receives already-fetched and prepared data from .jsx 
+
 function formatAxisTick(tick) {
   if (tick >= 1_000_000) return `${(tick / 1_000_000).toFixed(1)}M`;
   if (tick >= 1_000) return `${Math.round(tick / 1_000)}k`;
   return String(tick);
 }
 
-function DemandOverviewChart({ data }) {
+function DemandOverviewChart({ data }) { //line chart using svg
   const width = 560;
   const height = 220;
   const padLeft = 44;
@@ -138,6 +140,7 @@ function DemandOverviewChart({ data }) {
   );
 }
 
+//component inputs and local state
 export default function ExecutiveDashboard({
   isLoading,
   analytics,
@@ -147,9 +150,9 @@ export default function ExecutiveDashboard({
   isAdmin = false,
 }) {
   const navigate = useNavigate();
-  const [dateRange, setDateRange] = useState('All');
+  const [dateRange, setDateRange] = useState('All'); //all | actual | forecast
 
-  const activeChartSeries = useMemo(() => {
+  const activeChartSeries = useMemo(() => { //trend chart data
     const series = analytics?.trends?.length
       ? analytics.trends.map((t) => ({
           month: `${t.month}`,
@@ -163,13 +166,13 @@ export default function ExecutiveDashboard({
     return series;
   }, [analytics, dateRange]);
 
-  const getStatusTextStyle = (status) => {
+  const getStatusTextStyle = (status) => { //status text color
     if (status === 'Out of stock') return 'text-red-500 font-semibold';
     if (status === 'Low stock') return 'text-amber-600 font-semibold';
     return 'text-emerald-600 font-semibold';
   };
 
-  const handleExportReport = () => {
+  const handleExportReport = () => { //export report as csv
     const rows = [
       ['Section', 'ID / SKU', 'Name / Supplier', 'Metric / Value', 'Status'],
       ['KPI', 'PRIMARY', stats.primaryKpiLabel, stats.primaryKpiValue, 'Active'],
@@ -210,7 +213,7 @@ export default function ExecutiveDashboard({
     URL.revokeObjectURL(url);
   };
 
-  const stockSegments = [
+  const stockSegments = [ //donut chart segments
     { label: 'Healthy', value: stats.healthyCount, color: '#10b981' },
     { label: 'Low stock', value: stats.lowStockCount, color: '#f59e0b' },
     { label: 'Out of stock', value: stats.outOfStockCount, color: '#ef4444' },
@@ -227,12 +230,15 @@ export default function ExecutiveDashboard({
           </p>
         </div>
 
+
         <button
           onClick={handleExportReport}
           className="self-start sm:self-auto bg-[#2563eb] hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-semibold transition-colors cursor-pointer"
         >
           Export report
         </button>
+
+
       </div>
 
       {/* 4 KPI Summary Cards */}
@@ -298,7 +304,7 @@ export default function ExecutiveDashboard({
           <div>
             <h3 className="text-base font-bold text-slate-900">Stock status by product (SKU)</h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Across tracked inventory · counts are distinct products.
+              Across tracked inventory | counts are distinct products.
             </p>
 
             <div className="flex items-center justify-between gap-4 my-6">

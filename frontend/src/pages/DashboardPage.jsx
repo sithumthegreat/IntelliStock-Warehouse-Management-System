@@ -57,12 +57,12 @@ export default function DashboardPage() {
   const isSupplier = role === 'SUPPLIER';
   const isRequester = role === 'REQUEST_ENTITY';
 
-  const canSeeFinancials = isExecutive;
+  const canSeeFinancials = isExecutive; //which data is visible
   const canSeeInventoryHealth = isExecutive || isStaff;
   const canSeePOs = isExecutive || isStaff || isSupplier;
   const canSeeRequests = isExecutive || isStaff || isRequester;
 
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(true); //state managemnet
   const [analytics, setAnalytics] = useState(null);
   const [products, setProducts] = useState([]);
   const [allPOs, setAllPOs] = useState([]);
@@ -71,7 +71,7 @@ export default function DashboardPage() {
   useEffect(() => {
     let active = true;
 
-    async function loadDashboard() {
+    async function loadDashboard() { 
       setIsLoading(true);
 
       const [analyticsRes, posRes, reqsRes, productsRes] = await Promise.allSettled([
@@ -92,7 +92,7 @@ export default function DashboardPage() {
       }
 
       if (posRes.status === 'fulfilled' && Array.isArray(posRes.value)) {
-        const mappedPOs = posRes.value.map((po) => ({
+        const mappedPOs = posRes.value.map((po) => ({ //po are converted into consistent fn shapes
           id: po.poId,
           supplier: po.supplier?.supplierName || po.supplier?.name || 'Supplier',
           value: Number(po.totalAmount) || 0,
@@ -104,7 +104,7 @@ export default function DashboardPage() {
       }
 
       if (reqsRes.status === 'fulfilled' && Array.isArray(reqsRes.value)) {
-        const mappedReqs = reqsRes.value.map((r) => {
+        const mappedReqs = reqsRes.value.map((r) => { //sq are tranforamed here
           const firstItem = r.items?.[0];
           const itemCount = r.items?.length || 0;
           const summary = firstItem
@@ -132,7 +132,7 @@ export default function DashboardPage() {
     };
   }, [canSeeFinancials, canSeeInventoryHealth, canSeePOs, canSeeRequests]);
 
-  const openPOs = useMemo(
+  const openPOs = useMemo( 
     () =>
       allPOs.filter(
         (po) =>
@@ -143,7 +143,7 @@ export default function DashboardPage() {
     [allPOs]
   );
 
-  const inTransitPOs = useMemo(
+  const inTransitPOs = useMemo( //filtered collection are passed to the role specific component
     () => openPOs.filter((po) => po.deliveryStatus === 'IN_TRANSIT'),
     [openPOs]
   );
@@ -168,12 +168,12 @@ export default function DashboardPage() {
     [allRequests]
   );
 
-  const stats = useMemo(() => {
+  const stats = useMemo(() => { //inventory metrics cal
     const lowStockCount = Number(analytics?.lowStockCount) || 0;
     const outOfStockCount = Number(analytics?.outOfStockCount) || 0;
     const LOW_STOCK_THRESHOLD = 50;
 
-    const rawAttention =
+    const rawAttention = //analytics fallback behavior
       Array.isArray(analytics?.attentionItems) && analytics.attentionItems.length > 0
         ? analytics.attentionItems.map((item) => ({
             sku: item.productId || item.sku,
@@ -214,7 +214,7 @@ export default function DashboardPage() {
       outOfStockCount || rawAttention.filter((i) => i.status === 'Out of stock').length;
     const healthyCount = Math.max(0, totalSkus - derivedLow - derivedOut);
 
-    return {
+    return { //returenf objects
       primaryKpiLabel: 'Inventory carrying cost',
       primaryKpiValue: `LKR ${Math.round(Number(analytics?.carryingCost) || 0).toLocaleString()}`,
       primaryKpiSub: `Turnover: ${Number(analytics?.turnover || 0).toFixed(2)}× · Accuracy: ${Number(
@@ -229,7 +229,7 @@ export default function DashboardPage() {
     };
   }, [analytics, products]);
 
-  if (isExecutive) {
+  if (isExecutive) { //act as role specific rendering 
     return (
       <ExecutiveDashboard
         isLoading={isLoading}
