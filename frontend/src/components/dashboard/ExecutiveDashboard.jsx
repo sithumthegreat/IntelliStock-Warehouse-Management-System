@@ -145,8 +145,8 @@ export default function ExecutiveDashboard({
   isLoading,
   analytics,
   stats,
-  openPOs,
-  pendingRequests,
+  openPOs, //consider open
+  pendingRequests, //consider pending
   isAdmin = false,
 }) {
   const navigate = useNavigate();
@@ -476,7 +476,7 @@ export default function ExecutiveDashboard({
         </div>
 
         <div className="lg:col-span-5 bg-white p-6 rounded-xl border border-gray-200 flex flex-col justify-between">
-          <div>
+          <div> {/*Pending retail requests*/}
             <h3 className="text-base font-bold text-slate-900">Pending retail requests</h3>
             <p className="text-xs text-slate-400 mt-0.5 mb-4">Awaiting manager action</p>
 
