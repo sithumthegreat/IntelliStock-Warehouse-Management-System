@@ -9,7 +9,7 @@ import RoleGuard from './components/RoleGuard';
 
 import Login from './pages/auth/Login';
 import Register from './pages/auth/Register';
-
+import DashboardPage from './pages/DashboardPage';
 import DemandForecasting from './pages/DemandForecasting';
 import InventoryPage from './pages/InventoryPage';
 import IncomingRequestsPage from './pages/IncomingRequestsPage';
@@ -27,6 +27,7 @@ import { ForecastProvider } from './context/ForecastContext';
 // Exclude pages that already have dedicated routes.
 const otherPages = NAV_GROUPS.flatMap((group) => group.items).filter(
   (item) =>
+    item.path !== '/dashboard' &&
     item.path !== '/forecasting' &&
     item.path !== '/inventory' &&
     item.path !== '/requests' &&
@@ -65,6 +66,12 @@ export default function App() {
                 <Route path="/" element={<HomeRedirect />} />
 
                 <Route element={<RoleGuard />}>
+                  {/* Dashboard */}
+                  <Route
+                    path="/dashboard"
+                    element={<DashboardPage />}
+                  />
+
                   {/* Demand Forecasting */}
                   <Route
                     path="/forecasting"
