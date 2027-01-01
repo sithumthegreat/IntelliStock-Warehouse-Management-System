@@ -30,6 +30,16 @@ public class ForecastHistoryController {
         return forecastHistoryService.getAllForecastRuns();
     }
 
+    @GetMapping("/approved")
+    @PreAuthorize("""
+        hasAnyAuthority(
+            'ROLE_WAREHOUSE_MANAGER',
+            'ROLE_WAREHOUSE_STAFF'
+        )
+        """)
+    public List<ForecastDetailDto> getApprovedForecasts() {
+        return forecastHistoryService.getApprovedForecasts();
+    }
     @GetMapping("/{runId}")
     @PreAuthorize("""
         hasAnyAuthority(

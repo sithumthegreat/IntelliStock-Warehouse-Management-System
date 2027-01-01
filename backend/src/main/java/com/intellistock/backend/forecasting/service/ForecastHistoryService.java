@@ -28,6 +28,16 @@ public class ForecastHistoryService {
     private final ForecastEvaluationRepository evaluationRepository;
 
     @Transactional(readOnly = true)
+    public List<ForecastDetailDto> getApprovedForecasts() {
+
+        return forecastRepository
+            .findLatestByStatusPerProductAndPeriod("APPROVED")
+            .stream()
+            .map(this::toForecastDetailDto)
+            .toList();
+    }
+
+    @Transactional(readOnly = true)
     public List<ForecastRunHistoryDto> getAllForecastRuns() {
 
         return forecastRunRepository.findAllByOrderByRunDateDesc()

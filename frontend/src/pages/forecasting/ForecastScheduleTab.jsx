@@ -320,26 +320,7 @@ export default function ForecastScheduleTab() {
         )}
       </Card>
 
-      <Card
-        title="Automatic Execution"
-        subtitle="How scheduled forecasting works."
-      >
-        <div className="space-y-2 text-xs leading-5 text-muted">
-          <p>
-            Active schedules are checked by the Spring Boot scheduler every
-            minute. When a schedule becomes due, the Adaptive Ensemble
-            Forecasting Engine is triggered.
-          </p>
-          <p>
-            Forecast execution uses the backend forecasting pipeline and
-            persists generated forecast records in the database.
-          </p>
-          <p>
-            All displayed schedule information is retrieved from the backend,
-            rather than browser localStorage.
-          </p>
-        </div>
-      </Card>
+
     </div>
   )
 }
