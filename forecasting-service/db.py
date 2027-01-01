@@ -17,14 +17,35 @@ except ImportError:
     import psycopg2 as pg  # psycopg2 / psycopg2-binary
 
 
+
 def get_connection(retries: int = 3):
-    url = os.environ.get("DATABASE_URL")
-    if not url:
-        raise RuntimeError("DATABASE_URL is not set. Put it in forecasting-service/.env")
+    database_url = os.environ.get("DATABASE_URL")
+    db_user = os.environ.get("NEON_DB_USER")
+    db_password = os.environ.get("NEON_DB_PASSWORD")
+
+    if not database_url:
+        raise RuntimeError("DATABASE_URL is not set.")
+
+    if not db_user or not db_password:
+        raise RuntimeError("NEON_DB_USER or NEON_DB_PASSWORD is missing.")
+
+    # Remove JDBC prefix if it exists
+    database_url = database_url.replace(
+        "jdbc:postgresql://", "postgresql://", 1
+    )
+
+    # Add credentials to the PostgreSQL URL
+    from urllib.parse import quote
+
+    credentials = f"{quote(db_user, safe='')}:{quote(db_password, safe='')}@"
+
+    database_url = database_url.replace(
+        "postgresql://", f"postgresql://{credentials}", 1
+    )
+
     for attempt in range(1, retries + 1):
         try:
-            # Neon can be asleep after a quiet period, so the first connection may be slow
-            return pg.connect(url, connect_timeout=30)
+            return pg.connect(database_url, connect_timeout=30)
         except pg.OperationalError:
             if attempt == retries:
                 raise

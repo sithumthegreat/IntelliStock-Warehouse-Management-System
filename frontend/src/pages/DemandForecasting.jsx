@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from 'react'
 
 import Card from '../components/Card'
@@ -12,22 +13,14 @@ import {
 } from '../services/BusinessEventApi'
 
 import { useAuth } from '../context/AuthContext'
+import { useRole } from '../context/RoleContext'
 
 import BusinessContextTab from './forecasting/BusinessContextTab'
 import DashboardTab from './forecasting/DashboardTab'
 import ModelsTab from './forecasting/ModelsTab'
 import ForecastHistoryTab from './forecasting/ForecastHistoryTab'
 import ForecastScheduleTab from './forecasting/ForecastScheduleTab'
-
-const TABS = [
-  'Dashboard',
-  'Business Context',
-  'Models',
-  'History',
-  'Schedule',
-  'Approval',
-  'Alerts',
-]
+import ForecastApprovalTab from './forecasting/ForecastApprovalTab'
 
 export default function DemandForecasting() {
   const [activeTab, setActiveTab] = useState('Dashboard')
@@ -37,6 +30,24 @@ export default function DemandForecasting() {
   const [eventError, setEventError] = useState('')
 
   const { getAccessToken } = useAuth()
+  const { currentRole } = useRole()
+
+  const isWarehouseManager = currentRole === 'Warehouse Manager'
+
+  const tabs = [
+    'Dashboard',
+    'Business Context',
+    'Models',
+    'History',
+    'Schedule',
+    ...(isWarehouseManager ? ['Approval'] : []),
+  ]
+
+  useEffect(() => {
+    if (!tabs.includes(activeTab)) {
+      setActiveTab('Dashboard')
+    }
+  }, [currentRole])
 
   useEffect(() => {
     let mounted = true
@@ -56,14 +67,18 @@ export default function DemandForecasting() {
         setEvents(results[0].value)
       } else {
         setEventError(
-          results[0].reason?.message || 'Failed to load business events.'
+          results[0].reason?.message ||
+          'Failed to load business events.'
         )
       }
 
       if (results[1].status === 'fulfilled') {
         setProducts(results[1].value)
       } else {
-        console.error('Failed to load products:', results[1].reason)
+        console.error(
+          'Failed to load products:',
+          results[1].reason
+        )
       }
 
       setEventsLoading(false)
@@ -80,13 +95,18 @@ export default function DemandForecasting() {
     setEventError('')
 
     try {
-      const savedEvent = await createBusinessEvent(event, getAccessToken)
+      const savedEvent = await createBusinessEvent(
+        event,
+        getAccessToken
+      )
 
       setEvents((current) => [...current, savedEvent])
 
       return savedEvent
     } catch (error) {
-      setEventError(error.message || 'Failed to save business event.')
+      setEventError(
+        error.message || 'Failed to save business event.'
+      )
       throw error
     }
   }
@@ -101,7 +121,9 @@ export default function DemandForecasting() {
         current.filter((event) => event.id !== id)
       )
     } catch (error) {
-      setEventError(error.message || 'Failed to delete business event.')
+      setEventError(
+        error.message || 'Failed to delete business event.'
+      )
       throw error
     }
   }
@@ -111,7 +133,7 @@ export default function DemandForecasting() {
       <ForecastRunBar />
 
       <Tabs
-        tabs={TABS}
+        tabs={tabs}
         active={activeTab}
         onChange={setActiveTab}
       />
@@ -152,18 +174,8 @@ export default function DemandForecasting() {
 
       {activeTab === 'Schedule' && <ForecastScheduleTab />}
 
-      {![
-        'Dashboard',
-        'Business Context',
-        'Models',
-        'History',
-        'Schedule',
-      ].includes(activeTab) && (
-        <Card title={activeTab}>
-          <p className="text-[#718096]">
-            This tab will be built later.
-          </p>
-        </Card>
+      {activeTab === 'Approval' && isWarehouseManager && (
+        <ForecastApprovalTab />
       )}
     </>
   )

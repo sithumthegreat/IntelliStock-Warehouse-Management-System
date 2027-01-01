@@ -185,6 +185,30 @@ def sales_summary():
     return imports.sales_summary()
 
 
+@app.get("/sales/monthly")
+def monthly_sales():
+    from db import load_sales, load_products
+
+    sales = load_sales()
+
+    if sales.empty:
+        return []
+
+    sales["period_start"] = (
+        sales["week"].dt.to_period("M").dt.to_timestamp()
+    )
+
+    monthly = (
+        sales.groupby(["product_id", "period_start"], as_index=False)["quantity"]
+        .sum()
+    )
+
+    products = load_products()
+    monthly = monthly.merge(products, on="product_id", how="left")
+    monthly["period_start"] = monthly["period_start"].dt.strftime("%Y-%m-%d")
+
+    return monthly.to_dict("records")
+
 @app.get("/imports")
 def import_history(limit: int = 20):
     return imports.list_imports(limit)

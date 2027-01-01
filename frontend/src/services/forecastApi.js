@@ -26,6 +26,7 @@ const postJson = (path, body) =>
 
 export const listProducts = () => request('/products')
 export const getSalesSummary = () => request('/sales/summary')
+export const getMonthlySales = () => request('/sales/monthly')
 export const listImports = () => request('/imports')
 export const importSales = ({ fileName, content, excludeLines }) =>
   postJson('/imports', { file_name: fileName, content, exclude_lines: excludeLines })

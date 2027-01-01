@@ -6,14 +6,9 @@ import Card from '../../components/Card'
 import DemandChart from '../../components/DemandChart'
 import StatCard from '../../components/StatCard'
 import Table from '../../components/Table'
-import { useForecast } from '../../context/ForecastContext'
-import {
-  chartData,
-  explainSummary,
-  forecastProducts,
-  summaryStats,
-} from '../../data/forecastData'
-import { buildDashboard } from '../../utils/forecastView'
+import { useAuth } from '../../context/AuthContext'
+import { fetchApprovedForecasts } from '../../api/ForecastHistoryApi'
+import { getMonthlySales } from '../../services/forecastApi'
 
 const formatDate = (iso) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', {
@@ -71,9 +66,7 @@ const getAffectedProducts = (event, productNames = {}) => {
   const productIds = event.productIds ?? event.product_ids
 
   if (Array.isArray(productIds) && productIds.length > 0) {
-    return productIds
-      .map((id) => productNames[id] ?? id)
-      .join(', ')
+    return productIds.map((id) => productNames[id] ?? id).join(', ')
   }
 
   return 'Not specified'
@@ -93,68 +86,156 @@ const productColumns = [
   },
 ]
 
-export default function DashboardTab({ events, onGoToApproval }) {
-  const { result } = useForecast()
+export default function DashboardTab({ events = [], onGoToApproval }) {
+  const { getAccessToken } = useAuth()
 
-  const eventColumns = [
-    { header: 'Event', cell: (e) => <b>{e.name}</b> },
-    { header: 'Type', cell: (e) => e.type },
-    { header: 'Period', cell: (e) => `${formatDate(e.startDate)} – ${formatDate(e.endDate)}` },
-    {
-      header: 'Affected products',
-      cell: (e) => (
-        <span className="text-xs">
-          {getAffectedProducts(e, result?.product_names ?? {})}
-        </span>
-      ),
-    },
-    {
-      header: 'Expected impact',
-      cell: (e) => `${e.impact > 0 ? '+' : ''}${e.impact}% expected demand`,
-    },
-  ]
-  const [monthIndex, setMonthIndex] = useState(0)
+  const [approvedForecasts, setApprovedForecasts] = useState([])
+  const [historicalSales, setHistoricalSales] = useState([])
+  const [forecastLoading, setForecastLoading] = useState(true)
+  const [salesLoading, setSalesLoading] = useState(true)
+  const [forecastError, setForecastError] = useState('')
+  const [salesError, setSalesError] = useState('')
+
+  const [monthStart, setMonthStart] = useState('')
   const [selectedProductId, setSelectedProductId] = useState('')
   const [selectedSeasonalProductId, setSelectedSeasonalProductId] = useState('')
-
-  const live = result ? buildDashboard(result, monthIndex) : null
-
-  const availableProducts = useMemo(() => {
-    if (!result) return []
-
-    const ids = [...new Set(
-      result.forecasts.map((row) => row.product_id)
-    )]
-
-    return ids.map((id) => ({
-      id,
-      name: result.product_names?.[id] ?? id,
-    }))
-  }, [result])
-
-  const activeProductId =
-    availableProducts.some((p) => p.id === selectedProductId)
-      ? selectedProductId
-      : availableProducts[0]?.id ?? ''
-  const shapMonths = useMemo(() => {
-    if (!result) return []
-
-    return [...new Set(
-      result.forecasts.map((row) => row.period_start)
-    )].sort()
-  }, [result])
-
   const [selectedShapProductId, setSelectedShapProductId] = useState('')
   const [selectedShapMonthStart, setSelectedShapMonthStart] = useState('')
+
   const [shapExplanation, setShapExplanation] = useState(null)
   const [shapLoading, setShapLoading] = useState(false)
   const [shapError, setShapError] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function loadApprovedForecasts() {
+      setForecastLoading(true)
+      setForecastError('')
+
+      try {
+        const data = await fetchApprovedForecasts(getAccessToken)
+
+        if (!cancelled) {
+          setApprovedForecasts(Array.isArray(data) ? data : [])
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setForecastError(error.message || 'Unable to load approved forecasts.')
+          setApprovedForecasts([])
+        }
+      } finally {
+        if (!cancelled) setForecastLoading(false)
+      }
+    }
+
+    loadApprovedForecasts()
+
+    return () => {
+      cancelled = true
+    }
+  }, [getAccessToken])
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function loadHistoricalSales() {
+      setSalesLoading(true)
+      setSalesError('')
+
+      try {
+        const data = await getMonthlySales()
+
+        if (!cancelled) {
+          setHistoricalSales(Array.isArray(data) ? data : [])
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setSalesError(error.message || 'Unable to load historical sales.')
+          setHistoricalSales([])
+        }
+      } finally {
+        if (!cancelled) setSalesLoading(false)
+      }
+    }
+
+    loadHistoricalSales()
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const productNames = useMemo(() => {
+    const names = {}
+
+    historicalSales.forEach((row) => {
+      if (row.product_id && row.product_name) {
+        names[row.product_id] = row.product_name
+      }
+    })
+
+    approvedForecasts.forEach((row) => {
+      if (row.productId && row.productName) {
+        names[row.productId] = row.productName
+      }
+    })
+
+    return names
+  }, [historicalSales, approvedForecasts])
+
+  const availableProducts = useMemo(() => {
+    const ids = new Set([
+      ...historicalSales.map((row) => row.product_id),
+      ...approvedForecasts.map((row) => row.productId),
+    ])
+
+    return [...ids]
+      .filter(Boolean)
+      .sort()
+      .map((id) => ({
+        id,
+        name: productNames[id] ?? id,
+      }))
+  }, [historicalSales, approvedForecasts, productNames])
+
+  const activeProductId = availableProducts.some(
+    (product) => product.id === selectedProductId
+  )
+    ? selectedProductId
+    : availableProducts[0]?.id ?? ''
+
+  const activeSeasonalProductId = availableProducts.some(
+    (product) => product.id === selectedSeasonalProductId
+  )
+    ? selectedSeasonalProductId
+    : availableProducts[0]?.id ?? ''
+
+  const approvedMonths = useMemo(
+    () => [...new Set(
+      approvedForecasts
+        .filter((row) => row.status === 'APPROVED')
+        .map((row) => row.periodStart)
+        .filter(Boolean)
+    )].sort(),
+    [approvedForecasts]
+  )
+
+  const activeMonthStart = approvedMonths.includes(monthStart)
+    ? monthStart
+    : approvedMonths[0] ?? ''
+
+  const shapMonths = approvedMonths
 
   const shapProductId = availableProducts.some(
     (product) => product.id === selectedShapProductId
   )
     ? selectedShapProductId
-    : activeProductId
+    : availableProducts.find((product) =>
+        approvedForecasts.some(
+          (row) => row.productId === product.id && row.status === 'APPROVED'
+        )
+      )?.id ?? ''
 
   const shapMonthStart = shapMonths.includes(selectedShapMonthStart)
     ? selectedShapMonthStart
@@ -163,6 +244,8 @@ export default function DashboardTab({ events, onGoToApproval }) {
   useEffect(() => {
     if (!shapProductId || !shapMonthStart) {
       setShapExplanation(null)
+      setShapError('')
+      setShapLoading(false)
       return
     }
 
@@ -179,17 +262,11 @@ export default function DashboardTab({ events, onGoToApproval }) {
           monthStart: shapMonthStart,
         })
 
-        if (!cancelled) {
-          setShapExplanation(explanation)
-        }
+        if (!cancelled) setShapExplanation(explanation)
       } catch (error) {
-        if (!cancelled) {
-          setShapError(error.message)
-        }
+        if (!cancelled) setShapError(error.message)
       } finally {
-        if (!cancelled) {
-          setShapLoading(false)
-        }
+        if (!cancelled) setShapLoading(false)
       }
     }
 
@@ -200,42 +277,38 @@ export default function DashboardTab({ events, onGoToApproval }) {
     }
   }, [shapProductId, shapMonthStart])
 
-
   const productDemandChart = useMemo(() => {
-    if (!result || !activeProductId) return []
+    if (!activeProductId) return []
 
-    const history = result.history
+    const history = historicalSales
       .filter((row) => row.product_id === activeProductId)
       .map((row) => ({
         month: formatMonth(row.period_start),
         start: row.period_start,
-        value: Math.round(row.quantity),
+        value: Math.round(Number(row.quantity)),
         forecast: false,
       }))
 
-    const forecasts = result.forecasts
-      .filter((row) => row.product_id === activeProductId)
+    const forecasts = approvedForecasts
+      .filter((row) =>
+        row.productId === activeProductId && row.status === 'APPROVED'
+      )
       .map((row) => ({
-        month: formatMonth(row.period_start),
-        start: row.period_start,
-        value: Math.round(row.predicted_demand),
+        month: formatMonth(row.periodStart),
+        start: row.periodStart,
+        value: Math.round(Number(row.predictedDemand)),
         forecast: true,
       }))
 
     return [...history, ...forecasts].sort((a, b) =>
       a.start.localeCompare(b.start)
     )
-  }, [result, activeProductId])
-
-  const activeSeasonalProductId =
-    availableProducts.some((p) => p.id === selectedSeasonalProductId)
-      ? selectedSeasonalProductId
-      : availableProducts[0]?.id ?? ''
+  }, [historicalSales, approvedForecasts, activeProductId])
 
   const seasonalDemandChart = useMemo(() => {
-    if (!result || !activeSeasonalProductId) return []
+    if (!activeSeasonalProductId) return []
 
-    const history = result.history
+    const history = historicalSales
       .filter((row) => row.product_id === activeSeasonalProductId)
       .sort((a, b) => a.period_start.localeCompare(b.period_start))
 
@@ -253,25 +326,103 @@ export default function DashboardTab({ events, onGoToApproval }) {
       value: Math.round((Number(row.quantity) / averageDemand) * 100),
       forecast: false,
     }))
-  }, [result, activeSeasonalProductId])
+  }, [historicalSales, activeSeasonalProductId])
+
+  const approvedForMonth = useMemo(
+    () => approvedForecasts.filter(
+      (row) =>
+        row.status === 'APPROVED' &&
+        row.periodStart === activeMonthStart
+    ),
+    [approvedForecasts, activeMonthStart]
+  )
+
+  const forecastProducts = approvedForMonth.map((row) => ({
+    name: row.productName ?? row.productId,
+    forecast: Math.round(Number(row.predictedDemand)),
+    low: Math.round(Number(row.lowerBound)),
+    high: Math.round(Number(row.upperBound)),
+    confidence: Math.round(Number(row.confidenceScore) * 100),
+  }))
+
+  const averageConfidence = approvedForecasts.length
+    ? Math.round(
+        approvedForecasts.reduce(
+          (sum, row) => sum + Number(row.confidenceScore ?? 0),
+          0
+        ) / approvedForecasts.length * 100
+      )
+    : 0
+
+  const eventColumns = [
+    { header: 'Event', cell: (e) => <b>{e.name}</b> },
+    { header: 'Type', cell: (e) => e.type },
+    { header: 'Period', cell: (e) => `${formatDate(e.startDate)} – ${formatDate(e.endDate)}` },
+    {
+      header: 'Affected products',
+      cell: (e) => (
+        <span className="text-xs">
+          {getAffectedProducts(e, productNames)}
+        </span>
+      ),
+    },
+    {
+      header: 'Expected impact',
+      cell: (e) => `${e.impact > 0 ? '+' : ''}${e.impact}% expected demand`,
+    },
+  ]
+
+  const stats = [
+    {
+      label: 'Forecast horizon',
+      value: `${approvedMonths.length} months`,
+      note: 'Approved forecast periods',
+    },
+    {
+      label: 'Average confidence',
+      value: approvedForecasts.length ? `${averageConfidence}%` : '—',
+      note: 'Across approved forecasts',
+    },
+    {
+      label: 'Approved forecast records',
+      value: approvedForecasts.length.toLocaleString(),
+      note: 'Approved records only',
+    },
+  ]
 
   return (
     <div className="space-y-4">
       <div className="grid gap-4 md:grid-cols-3">
-        {(live ? live.stats : summaryStats).map((stat) => (
+        {stats.map((stat) => (
           <StatCard key={stat.label} {...stat} />
         ))}
       </div>
 
+      {forecastLoading && (
+        <p className="text-sm text-muted">Loading approved forecasts...</p>
+      )}
+
+      {forecastError && (
+        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          Could not load approved forecasts: {forecastError}
+        </div>
+      )}
+
+      {salesError && (
+        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          Could not load historical sales: {salesError}
+        </div>
+      )}
+
       <Card
         title="Demand forecast"
         subtitle={
-          live
-            ? `Monthly demand for ${availableProducts.find((p) => p.id === activeProductId)?.name ?? 'selected product'}. Blue bars show historical sales; green bars show forecast demand.`
-            : 'Sample data. Run a forecast above to see real predictions.'
+          activeProductId
+            ? `Monthly demand for ${availableProducts.find((p) => p.id === activeProductId)?.name ?? 'selected product'}. Blue bars show historical sales; green bars show approved forecasts.`
+            : 'Historical sales and approved forecasts will appear here when available.'
         }
         action={
-          live ? (
+          availableProducts.length > 0 && (
             <select
               value={activeProductId}
               onChange={(e) => setSelectedProductId(e.target.value)}
@@ -283,38 +434,36 @@ export default function DashboardTab({ events, onGoToApproval }) {
                 </option>
               ))}
             </select>
-          ) : (
-            <button
-              onClick={onGoToApproval}
-              className="cursor-pointer rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold hover:bg-[#f3f6fb]"
-            >
-              Go to approval
-            </button>
           )
         }
       >
-        <DemandChart
-          data={live ? productDemandChart : chartData}
-        />
+        {productDemandChart.length > 0 ? (
+          <DemandChart data={productDemandChart} />
+        ) : (
+          <p className="py-10 text-center text-sm text-muted">
+            {salesLoading
+              ? 'Loading historical sales...'
+              : 'No historical sales or approved forecasts are available for this product.'}
+          </p>
+        )}
 
         <div className="mt-4 rounded-[10px] border border-[#cfe0ff] bg-[#f2f7ff] p-3.5 text-xs leading-relaxed text-[#2a4a85]">
-          <b>Explainability summary</b>
+          <b>Forecast approval policy</b>
           <br />
-          {live
-            ? "Each product's forecast blends its two best-scoring models. The range is an 80% range based on how wrong past forecasts were."
-            : explainSummary}
+          Only approved forecasts are displayed in this dashboard. Newly
+          generated forecasts remain excluded until they are approved.
         </div>
       </Card>
 
       <Card
         title="Seasonal trends & context impact"
         subtitle={
-          result
+          activeSeasonalProductId
             ? `Historical monthly demand pattern for ${availableProducts.find((p) => p.id === activeSeasonalProductId)?.name ?? 'the selected product'}. Index 100 represents its average demand across the available months.`
-            : 'Run a forecast to view product-specific historical demand patterns.'
+            : 'Historical monthly demand patterns will appear here.'
         }
         action={
-          result && availableProducts.length > 0 ? (
+          availableProducts.length > 0 && (
             <select
               value={activeSeasonalProductId}
               onChange={(e) => setSelectedSeasonalProductId(e.target.value)}
@@ -326,25 +475,22 @@ export default function DashboardTab({ events, onGoToApproval }) {
                 </option>
               ))}
             </select>
-          ) : null
+          )
         }
       >
-        {result ? (
-          seasonalDemandChart.length > 0 ? (
-            <DemandChart
-              data={seasonalDemandChart}
-              pastLabel="Historical demand index"
-              unit=""
-              height={240}
-            />
-          ) : (
-            <p className="py-10 text-center text-sm text-muted">
-              No historical monthly sales data is available for this product.
-            </p>
-          )
+        {seasonalDemandChart.length > 0 ? (
+          <DemandChart
+            data={seasonalDemandChart}
+            pastLabel="Historical demand index"
+            futureLabel="Forecast"
+            unit=""
+            height={240}
+          />
         ) : (
           <p className="py-10 text-center text-sm text-muted">
-            Generate a forecast to load historical product data.
+            {salesLoading
+              ? 'Loading historical sales...'
+              : 'No historical monthly sales data is available for this product.'}
           </p>
         )}
 
@@ -357,89 +503,117 @@ export default function DashboardTab({ events, onGoToApproval }) {
         <Card
           title="Forecast by product"
           subtitle={
-            live
-              ? `Demand for ${live.chosenLabel} with an 80% range and confidence`
-              : 'Sample data. Next-month demand with confidence interval and score'
+            activeMonthStart
+              ? `Approved demand for ${formatMonth(activeMonthStart)} with an 80% range and confidence`
+              : 'Product forecasts will appear here after approval.'
           }
           action={
-            live && (
+            approvedMonths.length > 0 && (
               <select
-                value={monthIndex}
-                onChange={(e) => setMonthIndex(Number(e.target.value))}
+                value={activeMonthStart}
+                onChange={(e) => setMonthStart(e.target.value)}
                 className="rounded-lg border border-[#e5eaf2] bg-white px-3 py-2 text-xs font-semibold"
               >
-                {live.months.map((m, i) => (
-                  <option key={m.start} value={i}>
-                    {m.label}
+                {approvedMonths.map((month) => (
+                  <option key={month} value={month}>
+                    {formatMonth(month)}
                   </option>
                 ))}
               </select>
             )
           }
         >
-          <Table columns={productColumns} rows={live ? live.products : forecastProducts} />
+          {forecastProducts.length > 0 ? (
+            <Table columns={productColumns} rows={forecastProducts} />
+          ) : (
+            <div className="py-10 text-center">
+              <p className="text-sm text-muted">
+                No approved forecasts are available for this period.
+              </p>
+              {onGoToApproval && (
+                <button
+                  onClick={onGoToApproval}
+                  className="mt-3 cursor-pointer rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold hover:bg-[#f3f6fb]"
+                >
+                  Go to approval
+                </button>
+              )}
+            </div>
+          )}
         </Card>
 
         <Card
           title="Explainability (SHAP)"
-          subtitle="Waterfall explanation of the selected product's forecast"
+          subtitle="Waterfall explanation of the selected approved forecast"
         >
-          <div className="mb-4 grid gap-3 sm:grid-cols-2">
-            <label className="space-y-1 text-xs font-semibold">
-              Product
-              <select
-                value={shapProductId}
-                onChange={(e) => setSelectedShapProductId(e.target.value)}
-                className="w-full rounded-lg border border-[#e5eaf2] bg-white px-3 py-2 text-xs"
-              >
-                {availableProducts.map((product) => (
-                  <option key={product.id} value={product.id}>
-                    {product.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="space-y-1 text-xs font-semibold">
-              Forecast month
-              <select
-                value={shapMonthStart}
-                onChange={(e) => setSelectedShapMonthStart(e.target.value)}
-                className="w-full rounded-lg border border-[#e5eaf2] bg-white px-3 py-2 text-xs"
-              >
-                {shapMonths.map((month) => (
-                  <option key={month} value={month}>
-                    {formatMonth(month)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-
-          {shapLoading ? (
-            <div className="py-12 text-center text-sm text-muted">
-              Generating SHAP explanation. This may take a little while...
-            </div>
-          ) : shapError ? (
-            <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-              Could not load SHAP explanation: {shapError}
-            </div>
-          ) : shapExplanation ? (
+          {shapMonths.length > 0 && shapProductId ? (
             <>
-              <SHAPWaterfall explanation={shapExplanation} />
+              <div className="mb-4 grid gap-3 sm:grid-cols-2">
+                <label className="space-y-1 text-xs font-semibold">
+                  Product
+                  <select
+                    value={shapProductId}
+                    onChange={(e) => setSelectedShapProductId(e.target.value)}
+                    className="w-full rounded-lg border border-[#e5eaf2] bg-white px-3 py-2 text-xs"
+                  >
+                    {availableProducts
+                      .filter((product) =>
+                        approvedForecasts.some(
+                          (row) =>
+                            row.productId === product.id &&
+                            row.status === 'APPROVED'
+                        )
+                      )
+                      .map((product) => (
+                        <option key={product.id} value={product.id}>
+                          {product.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
 
-              <div className="mt-4 rounded-[10px] border border-[#cfe0ff] bg-[#f2f7ff] p-3.5 text-xs leading-relaxed text-[#2a4a85]">
-                This explanation describes the base adaptive ensemble before
-                business-event adjustments. Positive contributions increase
-                predicted demand; negative contributions decrease it.
+                <label className="space-y-1 text-xs font-semibold">
+                  Forecast month
+                  <select
+                    value={shapMonthStart}
+                    onChange={(e) => setSelectedShapMonthStart(e.target.value)}
+                    className="w-full rounded-lg border border-[#e5eaf2] bg-white px-3 py-2 text-xs"
+                  >
+                    {shapMonths.map((month) => (
+                      <option key={month} value={month}>
+                        {formatMonth(month)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
+
+              {shapLoading ? (
+                <div className="py-12 text-center text-sm text-muted">
+                  Generating SHAP explanation. This may take a little while...
+                </div>
+              ) : shapError ? (
+                <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+                  Could not load SHAP explanation: {shapError}
+                </div>
+              ) : shapExplanation ? (
+                <>
+                  <SHAPWaterfall explanation={shapExplanation} />
+                  <div className="mt-4 rounded-[10px] border border-[#cfe0ff] bg-[#f2f7ff] p-3.5 text-xs leading-relaxed text-[#2a4a85]">
+                    This explanation describes the base adaptive ensemble before
+                    business-event adjustments. Positive contributions increase
+                    predicted demand; negative contributions decrease it.
+                  </div>
+                </>
+              ) : null}
             </>
           ) : (
             <div className="py-10 text-center text-sm text-muted">
-              Run a forecast to view its SHAP explanation.
+              SHAP explanations will be available when approved forecasts exist.
             </div>
           )}
-        </Card>      </div>
+        </Card>
+      </div>
     </div>
   )
 }

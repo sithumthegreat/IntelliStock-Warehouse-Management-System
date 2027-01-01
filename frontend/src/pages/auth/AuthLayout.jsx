@@ -28,7 +28,7 @@ export default function AuthLayout({ children }) {
           </div>
           {children}
           <p className="mt-6 text-[11px] text-[#8794a6]">
-            © 2026 IntelliStock · University project prototype
+            © 2026 IntelliStock · The Code Alchemy. All rights reserved.
           </p>
         </div>
       </main>

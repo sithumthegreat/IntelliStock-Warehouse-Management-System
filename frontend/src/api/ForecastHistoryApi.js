@@ -56,3 +56,8 @@ export function fetchForecastRunDetails(runId, getAccessToken) {
     getAccessToken
   )
 }
+
+
+export function fetchApprovedForecasts(getAccessToken) {
+  return historyRequest('/forecasting/history/approved', getAccessToken)
+}
